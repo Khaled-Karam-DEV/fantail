@@ -353,7 +353,7 @@ class ReminderPage extends StatelessWidget {
           ],
           const SizedBox(height: 20),
           const Text(
-            'The phone may ring a few minutes later to save its battery. '
+            'The phone may ring up to an hour late, to save its battery. '
             'Reminders are planned four weeks ahead: open the app now and '
             'then to keep them going.',
             style: Look.small,

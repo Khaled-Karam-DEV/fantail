@@ -1,7 +1,9 @@
 // Runs what GitHub runs:  dart run tool/check.dart [part ...]
 // Parts: format analyze test guard database web browser apk. No part means the
 // first four. `database` needs Docker, `browser` needs Chrome and chromedriver.
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 final _parts = <String, Future<bool> Function()>{
   'format': () => _run('dart', [
@@ -29,7 +31,8 @@ final _parts = <String, Future<bool> Function()>{
           'android-arm64',
         ],
       ]) &&
-      _permissions(),
+      _permissions() &&
+      _reminderIcon(),
 };
 
 Future<void> main(List<String> wanted) async {
@@ -208,4 +211,22 @@ bool _permissions() {
   if (asked.isEmpty) stderr.writeln('No permissions found: wrong file?');
   if (extra.isNotEmpty) stderr.writeln('Not agreed: ${extra.join(', ')}');
   return asked.isNotEmpty && extra.isEmpty;
+}
+
+/// Only Dart names this picture, so the release build once threw it away, and
+/// no reminder rang. The table of resources lies in the APK as it is.
+bool _reminderIcon() {
+  final apk = File(
+    'build/app/outputs/flutter-apk/app-release.apk',
+  ).readAsBytesSync();
+  final text = latin1.decode(apk);
+  final name = text.indexOf('resources.arsc');
+  final size = ByteData.sublistView(
+    apk,
+    name - 12,
+    name - 8,
+  ).getUint32(0, Endian.little);
+  final found = text.substring(name, name + size).contains('ic_reminder');
+  if (!found) stderr.writeln('The reminder has no icon in the release build');
+  return found;
 }

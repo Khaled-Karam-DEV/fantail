@@ -3,12 +3,14 @@ import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:timezone/data/latest_10y.dart' as zones;
 import 'package:timezone/timezone.dart' as tz;
 
+import '../ui/look.dart';
 import 'reminder.dart';
 
 /// Reminders on Android. Not to the second: that would need a permission that
 /// an exercise app should not ask for.
 class PhoneBell implements Bell {
   final _plugin = FlutterLocalNotificationsPlugin();
+  static const _kind = 'reminder';
   late final Future<void> _ready = _open();
 
   Future<void> _open() async {
@@ -35,7 +37,14 @@ class PhoneBell implements Bell {
   Future<bool> allow() async {
     try {
       await _ready;
-      return await _android?.requestNotificationsPermission() ?? false;
+      if (!(await _android?.requestNotificationsPermission() ?? false)) {
+        return false;
+      }
+      // Allowed, but this kind of notification can be switched off alone.
+      final kinds = await _android?.getNotificationChannels() ?? const [];
+      return !kinds.any(
+        (k) => k.id == _kind && k.importance == Importance.none,
+      );
     } on Object {
       return false;
     }
@@ -53,9 +62,10 @@ class PhoneBell implements Bell {
         scheduledDate: tz.TZDateTime.from(t, tz.local),
         notificationDetails: const NotificationDetails(
           android: AndroidNotificationDetails(
-            'reminder',
+            _kind,
             'Exercise reminders',
             channelDescription: 'On the days of your plan',
+            color: Look.ink,
           ),
         ),
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
