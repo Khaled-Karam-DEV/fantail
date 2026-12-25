@@ -68,7 +68,7 @@ class Letter {
 }
 
 /// How far a session has come.
-enum Trip { waiting, arrived, refused }
+enum Trip { sending, waiting, arrived, refused }
 
 /// Sends finished sessions, oldest first. A letter leaves only when the clinic
 /// has it. No answer means: again later, with exactly the same content.
@@ -85,6 +85,9 @@ class Outbox {
 
   final _letters = <Letter>[];
   final _arrived = <String>{};
+
+  /// The last try got no answer.
+  bool _silent = false;
 
   /// Writing failed, for example on a full phone: what waits is only in the
   /// memory, and gone when the app is closed.
@@ -108,7 +111,8 @@ class Outbox {
   Trip trip(String id) {
     final own = _letters.where((l) => l.session == id && l.place == null);
     if (own.any((l) => l.refused != null)) return Trip.refused;
-    return own.isEmpty && _arrived.contains(id) ? Trip.arrived : Trip.waiting;
+    if (own.isEmpty && _arrived.contains(id)) return Trip.arrived;
+    return _silent || unsafe ? Trip.waiting : Trip.sending;
   }
 
   Hurt? hurtOf(String id) => _letters
@@ -167,11 +171,14 @@ class Outbox {
         } else {
           await _clinic.sayWhere(l.session, l.place!);
         }
+        _silent = false;
         onArrived?.call(l);
         _letters.remove(l);
       } on Refused catch (e) {
         l.refused = e.why;
       } on NoAnswer {
+        _silent = true;
+        if (!_closed) onChange?.call();
         return;
       }
       await _save();

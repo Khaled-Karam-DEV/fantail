@@ -379,7 +379,9 @@ void main() {
     await doAll(d);
     await d.finish();
     expect(said, isNotEmpty);
-    expect(said.toSet(), {Trip.waiting});
+    expect(said, isNot(contains(Trip.arrived)));
+    await settle();
+    expect(d.outbox.trip(d.doing!.id), Trip.waiting);
     line.up = true;
     await d.outbox.send();
     expect(d.outbox.trip(d.doing!.id), Trip.arrived);
@@ -414,8 +416,8 @@ void main() {
     await d.outbox.send();
     await settle();
     expect(await kept(), isEmpty);
-    expect(d.outbox.trip(d.doing!.id), Trip.waiting);
-    expect(d.outbox.trip('nobody knows it'), Trip.waiting);
+    expect(d.outbox.trip(d.doing!.id), Trip.sending);
+    expect(d.outbox.trip('nobody knows it'), isNot(Trip.arrived));
     slow.slow!.complete();
     await ending;
     await settle();

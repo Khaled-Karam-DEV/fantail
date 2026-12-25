@@ -152,6 +152,7 @@ String hurtWords(Session s) {
 String tripWords(Outbox box, String session, String who, {bool pain = false}) =>
     switch (box.trip(session)) {
       Trip.arrived => '$who can see it now.',
+      Trip.sending => 'Sending it to $who…',
       Trip.refused =>
         'It could not be sent, and is still on this phone. Please tell $who '
             'yourself.',
