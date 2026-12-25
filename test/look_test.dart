@@ -1,9 +1,9 @@
 import 'dart:math';
 
-import 'package:fantail/data/backend.dart';
-import 'package:fantail/data/demo_backend.dart';
+import 'package:fantail/app/store.dart';
 import 'package:fantail/main.dart';
 import 'package:fantail/ui/look.dart';
+import 'package:fantail/ui/shell.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -15,11 +15,6 @@ double contrast(Color a, Color b) {
 }
 
 void main() {
-  test('the demo is an invented patient, and says it is a demo', () async {
-    final demo = DemoBackend();
-    expect(demo.isDemo, isTrue);
-    expect(await demo.whoAmI(), isA<PatientMe>());
-  });
   test('every text can be read on its ground', () {
     final pairs = {
       'ink on straw': (Look.ink, Look.straw),
@@ -53,7 +48,7 @@ void main() {
       await t.pumpWidget(
         RepaintBoundary(
           key: whole,
-          child: FantailApp(key: UniqueKey(), backend: DemoBackend()),
+          child: FantailApp(Parts(store: MemoryStore()), key: UniqueKey()),
         ),
       );
       await pass(t, 1600);

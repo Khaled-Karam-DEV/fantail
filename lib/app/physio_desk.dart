@@ -1,0 +1,59 @@
+import 'package:flutter/foundation.dart';
+
+import '../data/clinic.dart';
+import '../data/models.dart';
+import '../data/wire.dart';
+import 'weeks.dart';
+
+/// The physio's patients. Needs a connection: a plan or a code that has not
+/// arrived would be a promise nobody keeps.
+class PhysioDesk extends ChangeNotifier {
+  PhysioDesk(this.clinic, this.me);
+
+  final Clinic clinic;
+  final PhysioMe me;
+
+  /// Null until the first answer.
+  List<PatientFile>? files;
+  bool failed = false;
+  bool _closed = false;
+
+  Future<void> refresh() async {
+    try {
+      final now = DateTime.now();
+      final since = addDays(mondayOf(dayOf(now)), -7 * 11);
+      final got = await clinic.files(since);
+      if (_closed) return;
+      files = got;
+      failed = false;
+    } on NoAnswer {
+      failed = true;
+    }
+    if (!_closed) notifyListeners();
+  }
+
+  PatientFile? file(String id) => files?.where((f) => f.id == id).firstOrNull;
+
+  /// New pain first, then by name.
+  List<PatientFile> get sorted => [...?files]
+    ..sort((a, b) {
+      int rank(PatientFile f) => f.newHurts.isNotEmpty ? 0 : 1;
+      final r = rank(a) - rank(b);
+      return r != 0 ? r : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+
+  /// Does [work] and then shows what is true now, also after a refusal.
+  Future<T> change<T>(Future<T> Function(Clinic) work) async {
+    try {
+      return await work(clinic);
+    } finally {
+      await refresh();
+    }
+  }
+
+  @override
+  void dispose() {
+    _closed = true;
+    super.dispose();
+  }
+}

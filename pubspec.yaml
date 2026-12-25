@@ -8,6 +8,7 @@ environment:
 
 dependencies:
   camera: ^0.12.2
+  clock: ^1.1.2
   crypto: ^3.0.8
   flutter:
     sdk: flutter
@@ -28,6 +29,8 @@ dev_dependencies:
   integration_test:
     sdk: flutter
   postgres: ^3.8.0
+  fake_async: ^1.3.3
+  camera_platform_interface: 2.15.1
 
 flutter:
   uses-material-design: true
@@ -38,4 +41,7 @@ flutter:
       platforms: [android, ios]
   fonts:
     - family: Atkinson
+      fonts: [{asset: assets/fonts/AtkinsonHyperlegibleNext.ttf}]
+    # Without this name Flutter's web version asks Google for the letters.
+    - family: Roboto
       fonts: [{asset: assets/fonts/AtkinsonHyperlegibleNext.ttf}]

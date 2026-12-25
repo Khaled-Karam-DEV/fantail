@@ -138,6 +138,15 @@ class Cloth {
   final Color shoes;
   final bool bun;
 
+  /// Cut out of one colour.
+  const Cloth.all(Color c)
+    : skin = c,
+      hair = c,
+      top = c,
+      legs = c,
+      shoes = c,
+      bun = false;
+
   /// The person in front of the camera. Plain paper: we guess nothing.
   static const you = Cloth(skin: Look.paperShade, hair: Look.wood);
 
@@ -158,7 +167,7 @@ class Figure {
     required this.cloth,
     required this.sideways,
     this.front = Side.right,
-    this.sore,
+    this.pins = true,
   });
 
   final Offset Function(Joint) at;
@@ -173,8 +182,7 @@ class Figure {
   /// The side that is nearer to us, or that moves.
   final Side front;
 
-  /// A joint to mark in red.
-  final Joint? sore;
+  final bool pins;
 
   void paint(Canvas canvas) {
     final back = front == Side.left ? Side.right : Side.left;
@@ -193,15 +201,16 @@ class Figure {
       chest + up * 32 * unit,
       9,
       9,
-      Color.lerp(cloth.skin, Look.ink, .14)!,
+      _shade(cloth.skin, Look.ink, .14),
     );
     _trunk(canvas, chest, hips, up);
     _head(canvas, head, up);
     _arm(canvas, front, false);
+    if (!pins) return;
     for (final s in Side.values) {
       if (sideways && s == back) continue;
       for (final j in [s.shoulder, s.elbow, s.hip, s.knee]) {
-        _pin(canvas, at(j), j == sore);
+        _pin(canvas, at(j));
       }
     }
   }
@@ -272,7 +281,7 @@ class Figure {
   }
 
   void _arm(Canvas canvas, Side s, bool dim) {
-    Color c(Color x) => dim ? Color.lerp(x, Look.ink, .25)! : x;
+    Color c(Color x) => dim ? _shade(x, Look.ink, .25) : x;
     final e = at(s.elbow), w = at(s.wrist);
     final along = (w - e) / max(1, (w - e).distance);
     _limb(canvas, e, w, 10, 7, c(cloth.skin));
@@ -287,12 +296,12 @@ class Figure {
       e,
       14,
       11,
-      Color.lerp(cloth.top, Look.paper, dim ? .05 : .13)!,
+      _shade(cloth.top, Look.paper, dim ? .05 : .13),
     );
   }
 
   void _leg(Canvas canvas, Side s, bool dim) {
-    Color c(Color x) => dim ? Color.lerp(x, Look.ink, .3)! : x;
+    Color c(Color x) => dim ? _shade(x, Look.ink, .3) : x;
     final k = at(s.knee), a = at(s.ankle);
     final down = (a - k) / max(1, (a - k).distance);
     // Toes point away from the body, or forward when seen from the side.
@@ -309,9 +318,12 @@ class Figure {
       ], true),
       Paint()..color = c(cloth.shoes),
     );
-    _limb(canvas, k, a, 13, 9, c(Color.lerp(cloth.legs, Look.ink, .14)!));
+    _limb(canvas, k, a, 13, 9, c(_shade(cloth.legs, Look.ink, .14)));
     _limb(canvas, at(s.hip), k, 18, 14, c(cloth.legs));
   }
+
+  /// A cut-out hole has no shades.
+  Color _shade(Color c, Color to, double t) => pins ? Color.lerp(c, to, t)! : c;
 
   static Side _mate(Side s) => s == Side.left ? Side.right : Side.left;
 
@@ -340,8 +352,7 @@ class Figure {
       ..drawCircle(b, rb, brush);
   }
 
-  void _pin(Canvas canvas, Offset p, bool hurts) {
-    if (hurts) canvas.drawCircle(p, 13 * unit, Paint()..color = Look.red);
+  void _pin(Canvas canvas, Offset p) {
     canvas
       ..drawCircle(p, 4.3 * unit, Paint()..color = Look.brass)
       ..drawCircle(

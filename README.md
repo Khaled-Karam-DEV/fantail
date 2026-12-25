@@ -2,7 +2,7 @@
 
 Home exercises for small physiotherapy clinics. The physio sends a plan, the patient does it in front of the phone, and the camera counts each repetition.
 
-**In progress.** So far there is the look, one start screen, the counting rules and the checks. The button does nothing yet.
+**In progress.** The demo, both sides of the app, counting with the camera on Android and the database are there. Not published yet.
 
 It counts and shows movement. It does not diagnose or treat.
 

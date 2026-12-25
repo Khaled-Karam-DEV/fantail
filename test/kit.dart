@@ -22,6 +22,15 @@ Future<void> phone(
     await (FontLoader(
       'Atkinson',
     )..addFont(Future.value(ByteData.sublistView(f)))).load();
+    // Flutter's own copy of the icons.
+    final root = Platform.environment['FLUTTER_ROOT'];
+    final icons = File(
+      '$root/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
+    );
+    if (icons.existsSync()) {
+      final bytes = ByteData.sublistView(icons.readAsBytesSync());
+      await (FontLoader('MaterialIcons')..addFont(Future.value(bytes))).load();
+    }
   });
   t.view.devicePixelRatio = 2;
   t.view.physicalSize = size * 2;
