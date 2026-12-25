@@ -50,6 +50,12 @@ void main() {
   late ({Clinic ines, Clinic rosa, String id, String plan}) u;
   late Line line;
   late MemoryStore store;
+  final open = <PatientDesk>{};
+  void close(PatientDesk d) {
+    if (open.remove(d)) d.dispose();
+  }
+
+  tearDown(() => [...open].forEach(close));
 
   setUp(() async {
     w = DemoWorld();
@@ -62,7 +68,7 @@ void main() {
     final c = Clinic(line);
     final me = await u.rosa.whoAmI() as PatientMe;
     final d = PatientDesk(c, store, me);
-    addTearDown(d.dispose);
+    open.add(d);
     await d.open();
     return d;
   }
@@ -91,7 +97,7 @@ void main() {
     final d = await desk();
     d.start();
     await d.add(good);
-    d.dispose();
+    close(d);
     await desk();
     await settle();
     final s = (await kept()).single;
@@ -103,14 +109,14 @@ void main() {
   test(
     'a phone that dies while sending does not send something else',
     () async {
-      line.loseAnswers = true;
       final d = await desk();
+      line.loseAnswers = true;
       await doAll(d);
       // The moment between "written as it is sent" and "in the queue".
       d.doing!.finish(DateTime.now());
       await store.write('doing', d.doing!.toJson());
       await u.rosa.finish(d.doing!.sent!);
-      d.dispose();
+      close(d);
       line.loseAnswers = false;
       final again = await desk();
       await settle();
@@ -133,7 +139,7 @@ void main() {
     expect(shown.hurt!.place, Place.knee);
     expect(d.arrived(shown.id), isFalse);
     // Also after the app was closed.
-    d.dispose();
+    close(d);
     final later = await desk();
     expect(later.stale, isTrue);
     expect(later.file!.sessions, hasLength(1));
@@ -177,26 +183,29 @@ void main() {
     await settle();
     expect(d.outbox.refused.single.refused, Refusal.bad);
     expect(await kept(), hasLength(1));
-    d.dispose();
+    close(d);
     expect((await desk()).outbox.refused, hasLength(1));
   });
 
   test('it tries again by itself while something waits', () {
     fakeAsync((a) {
-      late PatientDesk d;
-      late PatientMe me;
-      u.rosa.whoAmI().then((m) => me = m as PatientMe);
+      () async {
+        w = DemoWorld();
+        u = await usual(w);
+        line = Line(_Raw(w, 'rosa'));
+        store = MemoryStore();
+        final d = await desk();
+        line.up = false;
+        await doAll(d);
+        await d.finish();
+      }();
       a.flushMicrotasks();
-      d = PatientDesk(Clinic(line), store, me);
-      d.open();
-      a.flushMicrotasks();
-      line.up = false;
-      doAll(d).then((_) => d.finish());
-      a.flushMicrotasks();
+      final d = open.single;
+      expect(d.outbox.sessionsWaiting, 1);
       line.up = true;
       a.elapse(const Duration(seconds: 31));
       expect(d.outbox.waiting, isEmpty);
-      d.dispose();
+      close(d);
       expect(a.pendingTimers, isEmpty);
     });
   });
