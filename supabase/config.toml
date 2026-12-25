@@ -20,3 +20,16 @@ enable_anonymous_sign_ins = true
 
 [auth.email]
 enable_confirmations = false
+
+# The app needs none of these.
+[storage]
+enabled = false
+
+[realtime]
+enabled = false
+
+[edge_runtime]
+enabled = false
+
+[analytics]
+enabled = false
