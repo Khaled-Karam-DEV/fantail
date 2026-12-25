@@ -1,11 +1,16 @@
+import 'package:fantail/app/patient_desk.dart';
+import 'package:fantail/app/physio_desk.dart';
 import 'package:fantail/app/reminder.dart';
 import 'package:fantail/app/store.dart';
 import 'package:fantail/app/voice.dart';
+import 'package:fantail/data/clinic.dart';
 import 'package:fantail/data/models.dart';
+import 'package:fantail/data/wire.dart';
 import 'package:fantail/main.dart';
 import 'package:fantail/motion/body.dart';
 import 'package:fantail/motion/counter.dart';
 import 'package:fantail/motion/exercises.dart';
+import 'package:fantail/ui/exercise_page.dart';
 import 'package:fantail/ui/patient_pages.dart';
 import 'package:fantail/ui/physio_pages.dart';
 import 'package:fantail/ui/shell.dart';
@@ -32,6 +37,44 @@ class FakeBell implements Bell {
   @override
   Future<void> ring(List<DateTime> t, String title, String text) async =>
       times = t;
+}
+
+/// One file, until the clinic closes it.
+class _Closing implements Wire {
+  bool closed = false;
+
+  /// The newest plan is from a later version.
+  bool odd = false;
+  @override
+  Future<Object?> call(String name, Json args) async {
+    if (closed) throw const Refused(Refusal.notYours);
+    final f = {
+      ...PatientFile(
+        id: 'a',
+        name: 'Rosa',
+        connected: true,
+        today: DateTime.utc(2026, 12, 15),
+        sessions: const [],
+        plans: [
+          Plan(
+            id: 'p',
+            version: 1,
+            weekdays: const [1],
+            note: '',
+            day: DateTime.utc(2026, 12, 13),
+            items: const [PlanItem(Exercise.arm, Side.right, 2, 95)],
+          ),
+        ],
+      ).toJson(),
+    };
+    if (odd) {
+      f['plans'] = [
+        ...f['plans']! as List<Object?>,
+        {'id': 'x', 'kind': 'new'},
+      ];
+    }
+    return name == 'patient_files' ? [f] : f;
+  }
 }
 
 /// The app with an open demo.
@@ -332,12 +375,113 @@ void main() {
     }
   });
 
+  testWidgets('a patient who is deleted while their weeks are open', (t) async {
+    await phone(t);
+    await openDemo(t);
+    await tap(t, find.byTooltip('Your weeks'));
+    await tap(t, find.text('Ines, physio'));
+    await tap(t, find.text('Rosa Lindqvist'));
+    await tap(t, find.text('Delete this patient'));
+    await tap(t, find.text('Delete everything'), 1500);
+    await tap(t, find.text('Rosa, patient'), 1500);
+    expect(t.takeException(), isNull);
+    expect(find.text('This phone is not connected any more'), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await pass(t, 900);
+    expect(find.text('This phone is not connected any more'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('a file that is closed before "I’m ready"', (t) async {
+    await phone(t);
+    final wire = _Closing();
+    final desk = PatientDesk(
+      Clinic(wire),
+      MemoryStore(),
+      const PatientMe(
+        id: 'a',
+        name: 'Rosa',
+        physio: 'Ines Calloway',
+        clinic: 'Millrace Physio',
+      ),
+    );
+    addTearDown(desk.dispose);
+    await desk.open();
+    expect(desk.canStart, isTrue);
+    var closed = 0;
+    await t.pumpWidget(
+      MaterialApp(
+        home: ExercisePage(
+          desk: desk,
+          gear: Gear(
+            eyes: (_) => fail('no camera for a closed file'),
+            explain: true,
+          ),
+          onClose: () => closed++,
+        ),
+      ),
+    );
+    wire.closed = true;
+    await desk.refresh();
+    await tap(t, find.text('I’m ready'));
+    expect(closed, 1);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('a plan from a newer app asks for an update', (t) async {
+    await phone(t);
+    final desk = PatientDesk(
+      Clinic(_Closing()..odd = true),
+      MemoryStore(),
+      const PatientMe(
+        id: 'a',
+        name: 'Rosa',
+        physio: 'Ines Calloway',
+        clinic: 'Millrace Physio',
+      ),
+    );
+    addTearDown(desk.dispose);
+    await desk.open();
+    void no() {}
+    await t.pumpWidget(
+      MaterialApp(
+        home: TodayPage(desk: desk, onStart: no, onWeeks: no, onReminder: no),
+      ),
+    );
+    expect(find.text('Update the app'), findsOneWidget);
+    expect(find.text('Start'), findsNothing);
+  });
+
+  testWidgets('the physio hears what can’t be shown', (t) async {
+    await phone(t);
+    final desk = PhysioDesk(
+      Clinic(_Closing()..odd = true),
+      const PhysioMe('Ines Calloway', 'Millrace Physio'),
+    );
+    addTearDown(desk.dispose);
+    await desk.refresh();
+    await t.pumpWidget(MaterialApp(home: PatientsPage(desk: desk)));
+    expect(find.text('1 entry can’t be shown. Update the app'), findsOneWidget);
+  });
+
+  testWidgets('an address changed while the app is open changes nothing', (
+    t,
+  ) async {
+    await phone(t);
+    await openDemo(t);
+    await t.binding.handlePushRoute('/nonsense/7');
+    await pass(t, 900);
+    expect(find.byType(Shell, skipOffstage: false), findsOneWidget);
+    expect(find.text('Start'), findsOneWidget);
+  });
+
   testWidgets('a wrong address leads to the start', (t) async {
     t.platformDispatcher.defaultRouteNameTestValue = '/nonsense/7?x=1';
     await phone(t);
     await t.pumpWidget(FantailApp(Parts(store: MemoryStore())));
     await pass(t, 1600);
     expect(find.text('Try it, no sign-up'), findsOneWidget);
+    expect(find.byType(Shell, skipOffstage: false), findsOneWidget);
   });
 
   testWidgets('the licences name the model and the letters', (t) async {

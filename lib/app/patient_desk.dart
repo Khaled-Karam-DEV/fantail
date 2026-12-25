@@ -98,13 +98,14 @@ class PatientDesk extends ChangeNotifier {
       if (turn < _answered) return;
       stale = true;
     } on Refused {
+      if (_closed || turn < _answered) return;
+      _answered = turn;
       out = true;
-      // Nothing of a closed file stays here, except what the clinic never got.
-      if (outbox.waiting.isEmpty && outbox.refused.isEmpty) {
-        _file = null;
-        _fresh.clear();
-        await _keep('file', null);
-      }
+      // Nothing of a closed file stays here. What the clinic never got is in
+      // the outbox, with its own plan.
+      _file = null;
+      _fresh.clear();
+      await _keep('file', null);
     }
     _changed();
   }
@@ -160,6 +161,7 @@ class PatientDesk extends ChangeNotifier {
       today: day.isAfter(f.today) ? day : f.today,
       plans: f.plans,
       odd: f.odd,
+      planOdd: f.planOdd,
       sessions: [
         for (final l in outbox.waiting.reversed)
           if (l.body != null && !known.contains(l.session)) _local(l),
@@ -198,6 +200,9 @@ class PatientDesk extends ChangeNotifier {
       hurt: hurt?.at(outbox.placeOf(l.session)),
     );
   }
+
+  /// The file can be closed while a page of it is open.
+  bool get canStart => _file?.plan != null && !_file!.planOdd;
 
   void start() {
     if (doing != null && !doing!.over) return;

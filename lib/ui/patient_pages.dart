@@ -12,6 +12,10 @@ import 'paper.dart';
 import 'parts.dart';
 import 'words.dart';
 
+const _outTitle = 'This phone is not connected any more';
+String _outWords(String who) =>
+    'Another phone took over, or $who closed your file. Ask for a new code.';
+
 /// The patient's first page: what to do today, and one large button.
 class TodayPage extends StatelessWidget {
   const TodayPage({
@@ -40,10 +44,8 @@ class TodayPage extends StatelessWidget {
       final who = desk.me.physioFirst;
       if (desk.out) {
         return ReadingPage(
-          title: 'This phone is not connected any more',
-          under:
-              'Another phone took over, or $who closed your file. '
-              'Ask for a new code.',
+          title: _outTitle,
+          under: _outWords(who),
           actions: [
             if (onNewCode != null)
               CardButton('Type a new code', onTap: onNewCode),
@@ -69,6 +71,16 @@ class TodayPage extends StatelessWidget {
           under: '$who is still writing it. Look again later.',
           actions: [CardButton('Look again', onTap: desk.refresh)],
           children: [if (desk.stale) const Note('No signal right now')],
+        );
+      }
+      if (file.planOdd) {
+        return ReadingPage(
+          title: 'Update the app',
+          under:
+              '$who sent a new plan that this version of Fantail can’t read. '
+              'Better no exercises than the old ones.',
+          actions: [CardButton('Look again', onTap: desk.refresh)],
+          children: [..._waiting(who)],
         );
       }
       final today = file.on(file.today);
@@ -227,7 +239,16 @@ class WeeksPage extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: desk,
     builder: (context, _) {
-      final file = desk.file!;
+      final file = desk.file;
+      // Closed while this page was open.
+      if (file == null) {
+        return ReadingPage(
+          title: _outTitle,
+          under: _outWords(desk.me.physioFirst),
+          onBack: onBack,
+          children: const [],
+        );
+      }
       return ReadingPage(
         title: 'Your weeks',
         onBack: onBack,

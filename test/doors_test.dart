@@ -165,6 +165,7 @@ void main() {
 
   Future<void> enter(WidgetTester t, String code) async {
     await tap(t, find.text('I have a code'));
+    expect(find.textContaining('They never see you'), findsOneWidget);
     await t.enterText(find.byType(TextField), code.toLowerCase());
     await pass(t, 100);
     await tap(t, find.text('Connect'));

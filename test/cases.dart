@@ -523,6 +523,15 @@ void cases(Future<World> Function() fresh) {
       await u.rosa.finish(late);
       expect((await u.ines.file(u.id)).sessions, hasLength(32));
     });
+    test('even with pain sixty in a day are enough', () async {
+      final u = await usual(w);
+      Json pain() =>
+          sent(u.plan, hurt: {'position': 1, 'move': 1, 'degrees': 84});
+      for (var i = 0; i < 60; i++) {
+        await u.rosa.finish(pain());
+      }
+      await expectLater(u.rosa.finish(pain()), refuses(Refusal.later));
+    });
     for (final (name, wrong) in <(String, Json)>[
       (
         'degrees as text',

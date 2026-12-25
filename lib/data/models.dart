@@ -283,10 +283,12 @@ class PatientFile {
     required this.plans,
     required this.sessions,
     this.odd = 0,
+    this.planOdd = false,
   });
 
   factory PatientFile.read(Json j) {
     final (plans, oddPlans) = _readable(j['plans'], Plan.read);
+    final newest = (j['plans']! as List<Object?>).reversed.take(1).toList();
     final (sessions, oddSessions) = _readable(j['sessions'], Session.read);
     return PatientFile(
       id: j['id']! as String,
@@ -296,6 +298,7 @@ class PatientFile {
       plans: plans,
       sessions: sessions,
       odd: oddPlans + oddSessions,
+      planOdd: j['planOdd'] == true || _readable(newest, Plan.read).$2 > 0,
     );
   }
 
@@ -317,6 +320,9 @@ class PatientFile {
   /// Plans and sessions that this version of the app can't read.
   final int odd;
 
+  /// The newest plan is one of them, so [plan] is an older one.
+  final bool planOdd;
+
   PatientFile withSessions(List<Session> s) => PatientFile(
     id: id,
     name: name,
@@ -325,6 +331,7 @@ class PatientFile {
     plans: plans,
     sessions: s,
     odd: odd,
+    planOdd: planOdd,
   );
 
   Plan? get plan => plans.isEmpty ? null : plans.last;
@@ -342,5 +349,7 @@ class PatientFile {
     'today': dayText(today),
     'plans': [for (final p in plans) p.toJson()],
     'sessions': [for (final s in sessions) s.toJson()],
+    // The unreadable plan itself is not kept.
+    if (planOdd) 'planOdd': true,
   };
 }

@@ -199,10 +199,24 @@ class Outbox {
         _letters.remove(l);
       } on Refused catch (e) {
         if (e.why == Refusal.later) {
-          held.add(l.session);
-          continue;
+          final pain = waiting
+              .where((p) => p.hurt != null && p.session == l.session)
+              .firstOrNull;
+          if (l.body?['hurt'] != null || pain == null || pain._fresh) {
+            held.add(l.session);
+            continue;
+          }
+          // The clinic has nothing of this session yet, and takes more of them
+          // when it hurt. So the pain goes inside, and does not wait a day.
+          final i = _letters.indexOf(l);
+          _letters[i] = Letter.session({
+            ...l.body!,
+            'hurt': pain.hurt!.sent,
+          }, l.plan);
+          _letters.remove(pain);
+        } else {
+          l.refused = e.why;
         }
-        l.refused = e.why;
       } on NoAnswer {
         _silent = true;
         if (!_closed) onChange?.call();

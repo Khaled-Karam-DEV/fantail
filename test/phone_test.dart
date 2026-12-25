@@ -108,6 +108,18 @@ class _Raw implements Wire {
       world.clinic.as(who, anonymous: true).call(name, args);
 }
 
+/// Says no, but late.
+class _Gone implements Wire {
+  _Gone(this.wire);
+  final Wire wire;
+  final say = Completer<void>();
+  @override
+  Future<Object?> call(String name, Json args) async {
+    await say.future;
+    throw const Refused(Refusal.notYours);
+  }
+}
+
 /// Changes the physio's list on its way.
 class _Changed implements Wire {
   _Changed(this.wire);
@@ -385,7 +397,63 @@ void main() {
     await d.refresh();
     expect(d.out, isTrue);
     expect(store.data['outbox'], contains(d.doing!.id));
+    // One refused letter does not keep the rest of the file here.
+    expect(d.outbox.refused, isNotEmpty);
+    expect(d.file, isNull);
+    expect(store.data['file'], isNull);
+  });
+
+  test('a late no to a closed desk leaves the copy of the new one', () async {
+    final d = await desk();
+    final gone = _Gone(line);
+    final old = PatientDesk(
+      Clinic(gone),
+      store,
+      await u.rosa.whoAmI() as PatientMe,
+    );
+    final asked = old.refresh();
+    old.dispose();
+    gone.say.complete();
+    await asked;
     expect(d.file, isNotNull);
+    expect(store.data['file'], isNotNull);
+  });
+
+  test('pain said after a session that waits goes out with it', () async {
+    for (var i = 0; i < 30; i++) {
+      await u.rosa.finish(sent(u.plan));
+    }
+    final d = await desk();
+    await doAll(d);
+    await d.finish();
+    await d.outbox.send();
+    expect(d.outbox.trip(d.doing!.id), Trip.waiting);
+    await d.hurtAfter(d.doing!, const Hurt(1, 2, 84));
+    await d.sayWhere(d.doing!.id, Place.shoulder);
+    await d.outbox.send();
+    await settle();
+    expect(d.outbox.waiting, isEmpty);
+    expect(d.outbox.refused, isEmpty);
+    final got = (await u.ines.file(u.id)).newHurts.single;
+    expect((got.id, got.hurt!.place), (d.doing!.id, Place.shoulder));
+  });
+
+  test('a plan this version can’t read is not replaced by an old one', () {
+    final j = u.rosa;
+    return j.file(u.id).then((f) {
+      final json = f.toJson();
+      final odd = PatientFile.read({
+        ...json,
+        'plans': [
+          ...json['plans']! as List<Object?>,
+          {'id': 'x', 'kind': 'new'},
+        ],
+      });
+      expect((odd.planOdd, odd.odd), (true, 1));
+      // The copy on the phone remembers it without signal.
+      expect(PatientFile.read(odd.toJson()).planOdd, isTrue);
+      expect(PatientFile.read(json).planOdd, isFalse);
+    });
   });
 
   test('more than 300 movements of one exercise are not written', () async {
