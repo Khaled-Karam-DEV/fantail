@@ -397,27 +397,235 @@ void main() {
       }
     });
 
-    test('smooth raises without a stop count on every phone that is fast '
-        'enough, and a slower one says so', () {
-      for (final every in [16, 33, 66, 100, 125, 200, 250]) {
-        for (var shift = 0; shift < 5; shift++) {
-          var slow = false;
-          final m = follow(
-            Exercise.arm,
-            120,
-            [(0, 0), (14.0 + shift / 40, 0)],
-            every: every,
-            look: (r) => slow |= r.unseen is TooSlow,
-            body: (ms, _) {
-              final t = ms / 1000 - 1.5 - shift / 40;
-              final up = t < 0 || t > 10 ? 0.0 : (1 - cos(pi * t)) / 2;
-              return pose(ms, Exercise.arm, Side.right, 6 + 122 * up);
-            },
+    test('a slow phone says so, an empty room does not', () {
+      for (final (every, slow) in [
+        (16, false),
+        (33, false),
+        (125, false),
+        (200, true),
+        (250, true),
+      ]) {
+        final c = Counter(Exercise.arm, Side.right, 120);
+        final empty = Counter(Exercise.arm, Side.right, 120);
+        final said = <bool>[], room = <Unseen?>{};
+        for (var ms = 0; ms < 6000; ms += every) {
+          said.add(
+            c.add(ms, pose(ms, Exercise.arm, Side.right, 5)).unseen is TooSlow,
           );
-          expect(slow, every > 135, reason: 'every $every ms');
-          if (!slow) expect(full(m), 5, reason: 'every $every ms');
-          if (slow) expect(m, isEmpty);
+          if (!slow) room.add(empty.add(ms, null).unseen);
         }
+        expect(said.contains(true), slow, reason: 'every $every ms');
+        if (!slow) expect(room, everyElement(isA<Nobody>()));
+      }
+    });
+
+    /// [n] smooth movements with camera noise, up to [reach] degrees.
+    List<Move> smooth(
+      Exercise e,
+      int goal,
+      double reach, {
+      required double seconds,
+      required int Function(Random) every,
+      int n = 60,
+      double shake = 0,
+      double pause = 1,
+      Body? Function(Body, Random)? spoil,
+      void Function(Reading)? look,
+    }) {
+      final dice = Random(5);
+      final c = Counter(e, Side.right, goal);
+      final got = <Move>[];
+      final one = seconds + pause;
+      for (var ms = 0; ms < (n * one + 2) * 1000; ms += every(dice)) {
+        final t = ms / 1000 - 1.5;
+        final into = t < 0 || t > n * one ? 0.0 : min(t % one, seconds);
+        final up = (1 - cos(2 * pi * into / seconds)) / 2;
+        final trembling = shake * sin(ms / 1000 * 2 * pi * 5.3) * up;
+        final Body b = pose(
+          ms,
+          e,
+          Side.right,
+          max(0, reach * up + 2 + trembling),
+          tremble: (_) => (
+            (dice.nextDouble() - .5) * .004,
+            (dice.nextDouble() - .5) * .004,
+          ),
+        );
+        final r = c.add(ms, spoil == null ? b : spoil(b, dice));
+        look?.call(r);
+        if (r.finished case final m?) got.add(m);
+      }
+      return got;
+    }
+
+    test('honest repetitions count on every phone, also with uneven '
+        'pictures', () {
+      for (final e in Exercise.values) {
+        final goal = e.goals.usual;
+        for (final (name, every) in <(String, int Function(Random))>[
+          ('8 a second', (_) => 125),
+          ('10', (_) => 100),
+          ('15', (_) => 66),
+          ('30', (_) => 33),
+          ('60', (_) => 16),
+          ('uneven 8', (d) => 70 + d.nextInt(111)),
+          ('uneven 20', (d) => 20 + d.nextInt(61)),
+        ]) {
+          for (final (seconds, reach) in [
+            (1.6, 1.05),
+            (2.0, 1.03),
+            (6.0, 1.0),
+          ]) {
+            final m = smooth(
+              e,
+              goal,
+              goal * reach,
+              seconds: seconds,
+              every: every,
+              n: 40,
+            );
+            expect(
+              full(m),
+              greaterThanOrEqualTo(39),
+              reason:
+                  '${e.name} in $seconds s to $reach, $name: '
+                  '${m.map((x) => '${x.kind.name} ${x.peak}').toSet()}',
+            );
+          }
+          final low = smooth(
+            e,
+            goal,
+            goal * .8 - 2,
+            seconds: 2,
+            every: every,
+            n: 40,
+          );
+          expect(full(low), 0, reason: '${e.name}, too low, $name');
+        }
+      }
+    });
+
+    test('trembling, slow and blinking movements count, without hints', () {
+      for (final e in Exercise.values) {
+        for (final (name, seconds, shake, blink) in [
+          ('trembling', 3.0, 5.0, 0),
+          ('slow', 10.0, 1.0, 0),
+          ('slow and trembling', 10.0, 4.0, 0),
+          ('blinking', 3.0, 0.0, 250),
+        ]) {
+          var hints = 0;
+          final m = smooth(
+            e,
+            e.goals.usual,
+            e.goals.usual * 1.06,
+            seconds: seconds,
+            shake: shake,
+            every: (_) => 66,
+            n: 15,
+            spoil: (b, _) => b.ms % 1900 < blink ? null : b,
+            look: (r) => hints += r.notBack ? 1 : 0,
+          );
+          expect(full(m), greaterThanOrEqualTo(14), reason: '${e.name}, $name');
+          expect(hints, 0, reason: '${e.name}, $name');
+        }
+      }
+    });
+
+    test('one wrong picture does not end a repetition', () {
+      for (final e in Exercise.values) {
+        var n = 0;
+        final m = smooth(
+          e,
+          e.goals.usual,
+          e.goals.usual * 1.05,
+          seconds: 3,
+          every: (_) => 66,
+          n: 20,
+          spoil: (b, _) => ++n % 23 != 0
+              ? b
+              : Body(b.ms, [
+                  for (final j in Joint.values)
+                    n % 2 == 0 && j.name.endsWith('Knee')
+                        ? Spot(b[j].x - .15, b[j].y + .1, .9)
+                        : n % 2 == 1
+                        ? Spot(b[j].x + .2, b[j].y, .9)
+                        : b[j],
+                ]),
+        );
+        expect(full(m), greaterThanOrEqualTo(19), reason: e.name);
+      }
+    });
+
+    test('a helper who waits and then moves is not the patient', () {
+      for (final away in [.15, .24, .4]) {
+        for (final wait in [500, 1500]) {
+          final c = Counter(Exercise.arm, Side.right, 120);
+          final helper = Performer(Exercise.arm, Side.right, 120);
+          var told = false, after = 0;
+          for (var ms = 0; ms < 16000; ms += 66) {
+            final here = ms > 2000 && ms < 7000;
+            if (here && ms > 2000 + wait && helper.idle) helper.add(Clip.good);
+            final b = here
+                ? helper.at(ms)
+                : pose(
+                    ms,
+                    Exercise.arm,
+                    Side.right,
+                    ms < 9000 ? 6 : 62 - 62 * cos((ms - 9000) / 1500 * pi),
+                  );
+            final r = c.add(
+              ms,
+              Body(ms, [
+                for (final s in b.spots)
+                  Spot(s.x + (here ? away : 0), s.y, s.sure),
+              ], wide: 1.6),
+            );
+            told |= r.unseen is SomebodyElse;
+            if (ms < 9000) expect(r.finished, isNull, reason: '$away, $ms');
+            if (r.finished?.counted ?? false) after++;
+          }
+          expect(told, isTrue, reason: '$away');
+          expect(after, greaterThanOrEqualTo(2), reason: 'the patient is back');
+        }
+      }
+    });
+
+    test('moving the chair or stepping aside is still the same person', () {
+      final c = Counter(Exercise.arm, Side.right, 120);
+      for (var ms = 0; ms < 6000; ms += 66) {
+        final x = (ms / 1000 - 1).clamp(0, 2) * .15;
+        final b = pose(ms, Exercise.arm, Side.right, 5);
+        final r = c.add(
+          ms,
+          Body(ms, [
+            for (final s in b.spots) Spot(s.x + x, s.y, .9),
+          ], wide: 1.6),
+        );
+        if (ms > 700) expect(r.unseen, isNull, reason: '$ms');
+      }
+    });
+
+    test('half rising from the chair does not count', () {
+      for (final goal in [45, 50, 60]) {
+        final m = follow(
+          Exercise.knee,
+          goal,
+          [(0, 0), (1.5, 0), (2.5, 1), (3.5, 1), (4.5, 0), (7, 0)],
+          body: (ms, d) {
+            // The hips go up while the feet stay in front.
+            final b = pose(ms, Exercise.knee, Side.right, 8 * d);
+            final dy = -d * .15;
+            return Body(ms, [
+              for (final j in Joint.values)
+                j.name.endsWith('Knee')
+                    ? Spot(b[j].x, b[j].y + dy * .2, .9)
+                    : j.name.endsWith('Ankle')
+                    ? b[j]
+                    : Spot(b[j].x, b[j].y + dy, .9),
+            ]);
+          },
+        );
+        expect(full(m), 0, reason: 'goal $goal');
       }
     });
   });

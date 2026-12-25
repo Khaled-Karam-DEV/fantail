@@ -79,7 +79,7 @@ enum Exercise {
   /// On a chair the thigh lies. Without this, standing up straightens the knee
   /// and would count as a repetition.
   bool sits(Body b, Side s) =>
-      view == Pose.front || tilt(b[s.hip], b[s.knee]).abs() > 50;
+      view == Pose.front || tilt(b[s.hip], b[s.knee]).abs() > 65;
 
   /// The leg against the line of the body, so that leaning over does not help.
   static double _legOut(Body b, Side s) {
