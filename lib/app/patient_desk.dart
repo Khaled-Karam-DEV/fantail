@@ -99,6 +99,12 @@ class PatientDesk extends ChangeNotifier {
       stale = true;
     } on Refused {
       out = true;
+      // Nothing of a closed file stays here, except what the clinic never got.
+      if (outbox.waiting.isEmpty && outbox.refused.isEmpty) {
+        _file = null;
+        _fresh.clear();
+        await _keep('file', null);
+      }
     }
     _changed();
   }
@@ -153,6 +159,7 @@ class PatientDesk extends ChangeNotifier {
       // The copy may be from yesterday.
       today: day.isAfter(f.today) ? day : f.today,
       plans: f.plans,
+      odd: f.odd,
       sessions: [
         for (final l in outbox.waiting.reversed)
           if (l.body != null && !known.contains(l.session)) _local(l),

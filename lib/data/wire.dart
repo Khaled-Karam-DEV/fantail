@@ -34,7 +34,10 @@ enum Refusal {
   different('different'),
   bad('bad'),
   changed('changed'),
-  full('full');
+  full('full'),
+
+  /// Too many sessions in one day. The phone keeps it and asks again.
+  later('later');
 
   const Refusal(this.code);
   final String code;

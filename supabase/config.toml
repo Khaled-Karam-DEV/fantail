@@ -1,0 +1,22 @@
+# A Supabase on your own computer:  npx supabase start
+project_id = "fantail"
+
+[api]
+port = 47651
+schemas = ["public"]
+
+[db]
+port = 47652
+shadow_port = 47653
+major_version = 17
+
+[studio]
+port = 47654
+
+[auth]
+site_url = "http://127.0.0.1:47654"
+# Patients have no name and no password here: their code connects the phone.
+enable_anonymous_sign_ins = true
+
+[auth.email]
+enable_confirmations = false

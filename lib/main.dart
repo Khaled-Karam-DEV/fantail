@@ -11,14 +11,9 @@ import 'ui/shell.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  LicenseRegistry.addLicense(() async* {
-    yield LicenseEntryWithLineBreaks([
-      'Atkinson Hyperlegible Next',
-    ], await rootBundle.loadString('assets/fonts/OFL.txt'));
-  });
+  LicenseRegistry.addLicense(licences);
   final parts = Parts(
     store: DeviceStore(),
-    demoStore: DeviceStore('fantail.demo.'),
     cloud: await Cloud.open(),
     bell: phone.bell(),
     voice: PhoneVoice(),
@@ -35,10 +30,23 @@ Future<void> main() async {
   );
 }
 
+/// The packages bring their own. These two came as files.
+Stream<LicenseEntry> licences() async* {
+  for (final (name, file) in [
+    ('Atkinson Hyperlegible Next', 'assets/fonts/OFL.txt'),
+    ('MoveNet Thunder, Google', 'assets/model/LICENSE.txt'),
+  ]) {
+    yield LicenseEntryWithLineBreaks([name], await rootBundle.loadString(file));
+  }
+}
+
 class FantailApp extends StatelessWidget {
   const FantailApp(this.parts, {super.key});
 
   final Parts parts;
+
+  Route<void> _start(RouteSettings? _) =>
+      MaterialPageRoute(builder: (_) => Shell(parts));
 
   @override
   Widget build(BuildContext context) => AnnotatedRegion(
@@ -53,7 +61,9 @@ class FantailApp extends StatelessWidget {
       title: 'Fantail',
       debugShowCheckedModeBanner: false,
       theme: Look.theme,
-      home: Shell(parts),
+      // There is one page. An address with more in it leads there too.
+      onGenerateRoute: _start,
+      onGenerateInitialRoutes: (_) => [_start(null)],
     ),
   );
 }

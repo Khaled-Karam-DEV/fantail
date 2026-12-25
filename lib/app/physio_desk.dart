@@ -2,7 +2,6 @@ import 'package:flutter/foundation.dart';
 
 import '../data/clinic.dart';
 import '../data/models.dart';
-import '../data/wire.dart';
 import 'weeks.dart';
 
 /// The physio's patients. Needs a connection: a plan or a code that has not
@@ -32,7 +31,9 @@ class PhysioDesk extends ChangeNotifier {
       _answered = turn;
       files = got;
       failed = false;
-    } on NoAnswer {
+    } on Object {
+      // Silence, or an answer nobody can read. Both are better told than shown
+      // as "Loading" for ever.
       if (turn < _answered) return;
       failed = true;
     }

@@ -82,7 +82,9 @@ create table public.sessions (
   day          date not null,
   ending       text not null check (ending in ('done', 'left', 'hurt')),
   print        bytea not null,
-  check (isfinite(started_at) and isfinite(finished_at) and finished_at >= started_at),
+  -- A phone's clock may be wrong by years, but every app must be able to read it.
+  check (started_at >= '1970-01-01 00:00Z' and finished_at < '2200-01-01 00:00Z'
+    and finished_at >= started_at),
   foreign key (plan, patient) references public.plans (id, patient)
 );
 create index on public.sessions (patient, day);
@@ -290,7 +292,9 @@ declare
   code text := '';
   ends timestamptz := now() + interval '7 days';
 begin
-  if not app.has(p_patient) then return app.no('not_yours'); end if;
+  -- The patient first, here and everywhere: two orders would wait for each other.
+  perform from public.patients where id = p_patient and physio = auth.uid() for update;
+  if not found then return app.no('not_yours'); end if;
   for i in 0..9 loop
     code := code || substr(letters, (get_byte(dice, i) & 31) + 1, 1);
   end loop;
@@ -304,6 +308,7 @@ language plpgsql security definer set search_path = '' as $$
 declare
   me uuid := auth.uid();
   clean text := translate(upper(regexp_replace(coalesce(p_code, ''), '[\s-]', '', 'g')), 'OIL', '011');
+  hashed bytea := sha256(convert_to(clean, 'utf8'));
   found_code public.codes;
 begin
   if me is null then return app.no('not_yours'); end if;
@@ -314,8 +319,10 @@ begin
        where user_id = me and at > now() - interval '15 minutes') >= 5 then
     return app.no('wait');
   end if;
-  select * into found_code from public.codes
-   where hash = sha256(convert_to(clean, 'utf8')) for update;
+  perform from public.patients
+   where id = (select patient from public.codes where hash = hashed) for update;
+  -- Only now: it may have been used or replaced while we waited.
+  select * into found_code from public.codes where hash = hashed;
   if not found then
     insert into public.wrong_tries (user_id) values (me);
     return app.no('wrong');
@@ -380,6 +387,10 @@ end $$;
 create function app.put_hurt(p_session uuid, h jsonb) returns void
 language plpgsql set search_path = '' as $$
 begin
+  if exists (select from unnest(array['position', 'move', 'degrees']) k
+              where jsonb_typeof(h -> k) is distinct from 'number') then
+    raise check_violation;
+  end if;
   insert into public.hurts (session, position, move, degrees)
     select p_session, i.position, (h ->> 'move')::int, (h ->> 'degrees')::int
       from public.session_items i
@@ -397,7 +408,6 @@ declare
   the_plan public.plans;
   print bytea := sha256(convert_to(p::text, 'utf8'));
   old_print bytea;
-  old_patient uuid;
   v_id uuid;
   v_start timestamptz;
   v_end timestamptz;
@@ -407,8 +417,9 @@ declare
   v_over int;   -- exercises with more than their number
   v_moves int;
 begin
-  -- Shared with a code that is moving this patient to another phone.
-  select * into who from public.patients where user_id = auth.uid() for share;
+  -- One at a time for each patient, so that the limit holds, and not while a
+  -- code is moving them to another phone.
+  select * into who from public.patients where user_id = auth.uid() for update;
   if not found then return app.no('not_yours'); end if;
   begin
     v_id := (p ->> 'id')::uuid;
@@ -437,6 +448,7 @@ begin
         cross join lateral jsonb_array_elements(p -> 'items' -> (i.position - 1)) m
        where i.plan = the_plan.id and not coalesce(
          jsonb_typeof(m) = 'array' and jsonb_array_length(m) = 3
+         and jsonb_typeof(m -> 0) = 'number' and jsonb_typeof(m -> 1) = 'number'
          and (m ->> 0)::int between 0 and 180 and (m ->> 1)::int between 0 and 3600000
          and case m ->> 2
            when 'full' then (m ->> 0)::int >= i.goal - r.tolerance and (m ->> 1)::int >= 850
@@ -454,15 +466,24 @@ begin
      where i.plan = the_plan.id;
     if v_over > 0 or (v_moves = 0 and not v_hurt) then return app.no('bad'); end if;
 
+    -- The print holds the plan, and a plan belongs to one patient.
+    select s.print into old_print from public.sessions s where s.id = v_id;
+    if found then
+      return case when old_print = print then '{"kept": "already"}' else app.no('different') end;
+    end if;
+    -- Nobody does this many. The rest keeps, and is taken later. Pain goes first.
+    if (select count(*) from public.sessions
+         where patient = who.id and received_at > now() - interval '24 hours')
+       >= (case when v_hurt then 60 else 30 end) then
+      return app.no('later');
+    end if;
+
     insert into public.sessions (id, patient, plan, started_at, finished_at, day, ending, print)
       values (v_id, who.id, the_plan.id, v_start, v_end, v_day,
               case when v_hurt then 'hurt' when v_short = 0 then 'done' else 'left' end, print)
       on conflict (id) do nothing;
-    if not found then
-      select s.print, s.patient into old_print, old_patient from public.sessions s where s.id = v_id;
-      return case when old_patient = who.id and old_print = print
-        then '{"kept": "already"}' else app.no('different') end;
-    end if;
+    -- Somebody else took the same id in this moment.
+    if not found then return app.no('different'); end if;
 
     insert into public.session_items
       select v_id, i.position, i.exercise, i.side, i.repetitions, i.goal,
@@ -486,9 +507,10 @@ end $$;
 -- as it was, the pain is added once.
 create function public.say_hurt(p_session uuid, p_hurt jsonb) returns jsonb
 language plpgsql security definer set search_path = '' as $$
+declare mine uuid;
 begin
-  perform from public.sessions s join public.patients p on p.id = s.patient
-   where s.id = p_session and p.user_id = auth.uid() for update of s;
+  select id into mine from public.patients where user_id = auth.uid() for update;
+  perform from public.sessions where id = p_session and patient = mine;
   if not found then return app.no('not_yours'); end if;
   if exists (select from public.hurts where session = p_session) then
     return case when exists (

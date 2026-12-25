@@ -309,6 +309,10 @@ class DemoClinic {
       hurt = _hurt(h.cast(), items);
     }
     if (hurt == null && items.every((i) => i.moves.isEmpty)) throw bad;
+    if (started.isBefore(DateTime.utc(1970)) ||
+        !finished.isBefore(DateTime.utc(2200))) {
+      throw bad;
+    }
 
     final id = j['id']! as String;
     final print = jsonEncode(j);
@@ -319,6 +323,10 @@ class DemoClinic {
       }
     }
     final now = clock();
+    final dayAgo = now.subtract(const Duration(hours: 24));
+    final lately = p.received.values.where((t) => t.isAfter(dayAgo)).length;
+    if (lately >= (hurt == null ? 30 : 60)) throw const Refused(Refusal.later);
+    p.received[id] = now;
     var at = finished.isAfter(now) ? now : finished;
     if (p.sentAt[plan.id] case final sent? when at.isBefore(sent)) at = sent;
     p.prints[id] = print;
@@ -422,6 +430,11 @@ class _Patient {
         ..sentAt.addAll({
           for (final MapEntry(:key, :value) in (j['sentAt']! as Map).entries)
             key as String: DateTime.parse(value as String),
+        })
+        ..received.addAll({
+          for (final MapEntry(:key, :value)
+              in (j['received'] as Map? ?? const {}).entries)
+            key as String: DateTime.parse(value as String),
         });
 
   final String id;
@@ -431,6 +444,7 @@ class _Patient {
   final plans = <Plan>[];
   final sentAt = <String, DateTime>{};
   final sessions = <Session>[];
+  final received = <String, DateTime>{};
 
   /// What was sent for each session, to tell "again" from "different".
   final prints = <String, String>{};
@@ -447,5 +461,9 @@ class _Patient {
     },
     'sessions': [for (final s in sessions) s.toJson()],
     'prints': prints,
+    'received': {
+      for (final MapEntry(:key, :value) in received.entries)
+        key: value.toIso8601String(),
+    },
   };
 }

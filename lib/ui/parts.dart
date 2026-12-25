@@ -540,3 +540,21 @@ class Field extends StatelessWidget {
     ),
   );
 }
+
+/// Whose work this is built on: the letters, the model, the packages.
+class LicencesLink extends StatelessWidget {
+  const LicencesLink({super.key});
+
+  @override
+  Widget build(BuildContext context) => TextButton(
+    onPressed: () =>
+        showLicensePage(context: context, applicationName: 'Fantail'),
+    style: TextButton.styleFrom(
+      foregroundColor: Look.ink,
+      minimumSize: const Size(48, 48),
+      padding: EdgeInsets.zero,
+      textStyle: Look.small,
+    ),
+    child: const Text('Licences'),
+  );
+}

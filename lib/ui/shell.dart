@@ -28,7 +28,6 @@ import 'words.dart';
 class Parts {
   const Parts({
     required this.store,
-    this.demoStore,
     this.cloud,
     this.bell,
     this.voice = const SilentVoice(),
@@ -40,8 +39,6 @@ class Parts {
 
   final Store store;
 
-  /// Kept apart, so the demo never touches a real patient's things.
-  final Store? demoStore;
   final Cloud? cloud;
   final Bell? bell;
   final Voice voice;
@@ -76,7 +73,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   bool _busy = true;
 
   Parts get _p => widget.parts;
-  Store get _demoStore => _p.demoStore ?? _p.store;
+
+  /// Kept apart, so the demo never touches a real patient's things.
+  late final Store _demoStore = OwnStore(_p.store, 'demo');
 
   @override
   void initState() {
@@ -307,9 +306,10 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       return PageStack(
         child: PatientsPage(
           desk: desk,
-          onLeave: () async {
-            await cloud!.signOut();
+          onLeave: () {
+            // The names go first. The server may take its time.
             setState(_close);
+            unawaited(cloud!.signOut());
           },
         ),
       );
@@ -327,9 +327,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         ),
       ),
       _Ask.clinic => _door(
-        onBack: () async {
-          await cloud!.signOut();
+        onBack: () {
           _toStart();
+          unawaited(cloud!.signOut());
         },
         page: (back) => ClinicPage(
           onBack: back,
@@ -719,6 +719,8 @@ class _DemoFrameState extends State<DemoFrame> {
                       widget.onLeave();
                     },
                   ),
+                  const SizedBox(height: 8),
+                  const LicencesLink(),
                 ],
               ),
             ),

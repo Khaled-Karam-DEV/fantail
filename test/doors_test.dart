@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fantail/app/outbox.dart';
 import 'package:fantail/app/store.dart';
 import 'package:fantail/data/clinic.dart';
@@ -30,6 +32,13 @@ class _Clinic implements Cloud {
   /// Nobody answers who this is.
   bool who = true;
   int finished = 0;
+  int plans = 0;
+
+  /// A plan takes this long.
+  Completer<void>? sending;
+
+  /// Leaving takes this long.
+  Completer<void>? leaving;
 
   @override
   Duration get patience => Duration.zero;
@@ -40,6 +49,10 @@ class _Clinic implements Cloud {
     if (!up || !who && name == 'who') throw const NoAnswer();
     final a = await _in!.call(name, args);
     if (name == 'finish_session') finished++;
+    if (name == 'send_plan') {
+      plans++;
+      await sending?.future;
+    }
     if (name == 'send_plan' && losePlan) {
       up = losePlan = false;
       throw const NoAnswer();
@@ -58,7 +71,10 @@ class _Clinic implements Cloud {
   }
 
   @override
-  Future<void> signOut() async => _in = null;
+  Future<void> signOut() async {
+    _in = null;
+    await leaving?.future;
+  }
 }
 
 /// The whole way through the doors, in and out again.
@@ -289,6 +305,34 @@ void main() {
     await tap(t, find.text('Sat'));
     await tap(t, find.text('Send to Rosa'));
     expect(find.text('Change the plan'), findsOneWidget);
+  });
+
+  testWidgets('signing out hides the names at once', (t) async {
+    await open(t);
+    await clinic();
+    await signIn(t);
+    expect(find.text('Rosa Lindqvist'), findsOneWidget);
+    final slow = cloud.leaving = Completer();
+    await tap(t, find.byTooltip('Sign out'));
+    expect(find.text('Rosa Lindqvist'), findsNothing);
+    slow.complete();
+    await pass(t);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('a plan sent with two fast taps goes out once', (t) async {
+    await open(t);
+    await clinic();
+    await signIn(t);
+    await tap(t, find.text('Rosa Lindqvist'));
+    await tap(t, find.text('Change the plan'));
+    final before = cloud.plans;
+    final slow = cloud.sending = Completer();
+    await t.tap(find.text('Send to Rosa'));
+    await t.tap(find.text('Send to Rosa'));
+    slow.complete();
+    await pass(t);
+    expect(cloud.plans, before + 1);
   });
 
   testWidgets('one session with three refused letters is one session', (

@@ -75,8 +75,13 @@ String refusalWords(Refusal r) => switch (r) {
   Refusal.notYours => 'This phone is no longer connected. Ask for a new code',
   Refusal.changed => 'Someone changed this plan meanwhile',
   Refusal.full => 'There is room for 200 patients, and they are all taken',
-  Refusal.different || Refusal.bad => 'That could not be saved',
+  Refusal.different ||
+  Refusal.bad ||
+  Refusal.later => 'That could not be saved',
 };
+
+String oddWords(int n) =>
+    '$n ${n == 1 ? 'entry' : 'entries'} can’t be shown. Update the app';
 
 const _days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const _longDays = [

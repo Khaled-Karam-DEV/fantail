@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -114,6 +115,59 @@ void main() {
   test('nobody there is not a no', () async {
     await server.close(force: true);
     await expectLater(cloud.call('who', {}), throwsA(isA<NoAnswer>()));
+  });
+
+  test('too slow to sign in is not signed in', () async {
+    answer = (r) async {
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      await say(r, 200, session(token()));
+    };
+    await expectLater(cloud.signIn('a@b.test', 'x'), throwsA(isA<NoAnswer>()));
+  });
+
+  test('leaving does not wait for a silent server', () async {
+    final done = Completer<void>();
+    answer = (r) async => r.uri.path.endsWith('/logout')
+        ? await done.future
+        : await say(r, 200, session(token()));
+    await cloud.beNobody();
+    final watch = Stopwatch()..start();
+    final leaving = cloud.signOut();
+    await pumpEventQueue();
+    expect(cloud.signedIn, isFalse);
+    await leaving;
+    expect(watch.elapsedMilliseconds, lessThan(2000));
+    done.complete();
+  });
+
+  test('a sign-in the server calls old is renewed, once', () async {
+    final old = token(), renewed = '${token()}2';
+    var works = true;
+    answer = (r) async {
+      if (r.uri.path.endsWith('/signup')) return say(r, 200, session(old));
+      if (r.uri.path.endsWith('/token')) {
+        return say(r, 200, session(renewed));
+      }
+      final mine = r.headers.value('authorization') == 'Bearer $renewed';
+      return works && mine
+          ? say(r, 200, {'role': 'nobody'})
+          : say(r, 401, {'code': 'PGRST303', 'message': 'JWT expired'});
+    };
+    await cloud.beNobody();
+    expect(await cloud.call('who', {}), {'role': 'nobody'});
+    int count(String end) => asked.where((p) => p.endsWith(end)).length;
+    expect((count('/token'), count('/who')), (1, 2));
+    // And it does not go round in circles.
+    works = false;
+    await expectLater(cloud.call('who', {}), throwsA(isA<NoAnswer>()));
+    expect((count('/token'), count('/who')), (2, 4));
+  });
+
+  test('half a setting is a mistake, not the demo', () {
+    expect(Cloud.complete('', ''), isFalse);
+    expect(Cloud.complete('http://x', 'k'), isTrue);
+    expect(() => Cloud.complete('http://x', ''), throwsStateError);
+    expect(() => Cloud.complete('', 'k'), throwsStateError);
   });
 
   test('a wrong password is told', () async {

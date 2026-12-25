@@ -179,9 +179,12 @@ class Outbox {
   });
 
   Future<void> _run() async {
-    while (!_closed && waiting.isNotEmpty) {
-      final l = waiting.first;
-      if (l._fresh) return;
+    // Sessions the clinic takes later. What belongs to them waits as well, and
+    // everything else goes on: a pain must not stand behind them.
+    final held = <String>{};
+    while (!_closed) {
+      final l = waiting.where((l) => !held.contains(l.session)).firstOrNull;
+      if (l == null || l._fresh) break;
       try {
         if (l.body case final body?) {
           await _clinic.finish(body);
@@ -195,6 +198,10 @@ class Outbox {
         onArrived?.call(l);
         _letters.remove(l);
       } on Refused catch (e) {
+        if (e.why == Refusal.later) {
+          held.add(l.session);
+          continue;
+        }
         l.refused = e.why;
       } on NoAnswer {
         _silent = true;
@@ -204,6 +211,9 @@ class Outbox {
       await _save();
       if (!_closed) onChange?.call();
     }
+    if (held.isEmpty) return;
+    _silent = true;
+    if (!_closed) onChange?.call();
   }
 
   /// Tries once more to write what is only in the memory.

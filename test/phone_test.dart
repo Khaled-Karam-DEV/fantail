@@ -108,6 +108,19 @@ class _Raw implements Wire {
       world.clinic.as(who, anonymous: true).call(name, args);
 }
 
+/// Changes the physio's list on its way.
+class _Changed implements Wire {
+  _Changed(this.wire);
+  final Wire wire;
+  late void Function(List<Object?> files) change;
+  @override
+  Future<Object?> call(String name, Json args) async {
+    final a = await wire.call(name, args);
+    if (name == 'patient_files') change(a! as List);
+    return a;
+  }
+}
+
 void main() {
   late DemoWorld w;
   late ({Clinic ines, Clinic rosa, String id, String plan}) u;
@@ -348,6 +361,61 @@ void main() {
         .useCode((await u.ines.newCode(u.id)).code);
     await d.refresh();
     expect(d.out, isTrue);
+  });
+
+  test('of a closed file only what was never sent stays here', () async {
+    var d = await desk();
+    expect(store.data['file'], isNotNull);
+    await u.ines.forgetPatient(u.id);
+    await d.refresh();
+    expect(d.out, isTrue);
+    expect(d.file, isNull);
+    expect(store.data['file'], isNull);
+    close(d);
+
+    u = await usual(w = DemoWorld());
+    line = Line(_Raw(w, 'rosa'));
+    d = await desk();
+    line.up = false;
+    await doAll(d);
+    await d.finish();
+    await u.ines.forgetPatient(u.id);
+    line.up = true;
+    await d.outbox.send();
+    await d.refresh();
+    expect(d.out, isTrue);
+    expect(store.data['outbox'], contains(d.doing!.id));
+    expect(d.file, isNotNull);
+  });
+
+  test('more than 300 movements of one exercise are not written', () async {
+    final d = await desk();
+    d.start();
+    for (var i = 0; i < 301; i++) {
+      await d.add(const Move(60, 1200, MoveKind.short));
+    }
+    await d.finish();
+    expect((await kept()).single.items.first.moves, hasLength(300));
+  });
+
+  test('what the clinic takes later waits, and pain goes past it', () async {
+    for (var i = 0; i < 30; i++) {
+      await u.rosa.finish(sent(u.plan));
+    }
+    final d = await desk();
+    await doAll(d);
+    await d.finish();
+    await d.outbox.send();
+    expect(d.outbox.trip(d.doing!.id), Trip.waiting);
+    await doAll(d);
+    await d.finish(hurt: const Hurt(1, 1, 84));
+    await d.outbox.send();
+    expect(d.outbox.sessionsWaiting, 1);
+    expect((await u.ines.file(u.id)).newHurts, hasLength(1));
+    await w.later(const Duration(hours: 25));
+    await d.outbox.send();
+    expect(d.outbox.waiting, isEmpty);
+    expect(await kept(), hasLength(32));
   });
 
   test('broken pieces on the device are an empty start, not a crash', () async {
@@ -757,6 +825,38 @@ void main() {
     p.dispose();
   });
 
+  test('one odd session does not hide the others', () async {
+    await u.rosa.finish(sent(u.plan, hurt: const Hurt(1, 1, 84).sent));
+    await u.rosa.finish(sent(u.plan));
+    final odd = _Changed(w.clinic.as('ines'));
+    final p = PhysioDesk(Clinic(odd), await u.ines.whoAmI() as PhysioMe);
+    addTearDown(p.dispose);
+    odd.change = (files) =>
+        (((files[0]! as Map)['sessions']! as List)[0]! as Map)['started'] =
+            '0044-03-15T00:00:00+00:00 BC';
+    await p.refresh();
+    expect(p.files!.single.sessions, hasLength(1));
+    expect(p.files!.single.odd, 1);
+    // Not even something that is no list at all leads to an endless wait.
+    odd.change = (files) => files[0] = 'x';
+    await p.refresh();
+    expect(p.failed, isTrue);
+  });
+
+  test('silence after a newer answer does not worry the physio', () async {
+    final slow = Line(w.clinic.as('ines'));
+    final p = PhysioDesk(Clinic(slow), await u.ines.whoAmI() as PhysioMe);
+    addTearDown(p.dispose);
+    final wait = slow.late = Completer();
+    final old = p.refresh();
+    await settle();
+    await p.refresh();
+    slow.up = false;
+    wait.complete();
+    await old;
+    expect(p.failed, isFalse);
+  });
+
   test('new pain is on top of the physio’s list', () async {
     final other = newId();
     await u.ines.addPatient(other, 'Aaron');
@@ -768,6 +868,15 @@ void main() {
     await u.rosa.finish(sent(u.plan, hurt: const Hurt(1, 1, 84).sent));
     await d.refresh();
     expect(d.sorted.first.id, u.id);
+  });
+
+  test('degrees are rounded to five', () {
+    expect(
+      [
+        for (final d in [82, 83, 87, 88, 0]) five(d),
+      ],
+      [80, 85, 85, 90, 0],
+    );
   });
 
   group('weeks', () {

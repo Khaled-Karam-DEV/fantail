@@ -1,7 +1,13 @@
 import 'package:fantail/app/reminder.dart';
 import 'package:fantail/app/store.dart';
 import 'package:fantail/app/voice.dart';
+import 'package:fantail/data/models.dart';
 import 'package:fantail/main.dart';
+import 'package:fantail/motion/body.dart';
+import 'package:fantail/motion/counter.dart';
+import 'package:fantail/motion/exercises.dart';
+import 'package:fantail/ui/patient_pages.dart';
+import 'package:fantail/ui/physio_pages.dart';
 import 'package:fantail/ui/shell.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -229,6 +235,119 @@ void main() {
     await tap(t, find.text('Delete everything'), 1200);
     expect(find.text('Add a patient'), findsOneWidget);
     expect(find.textContaining('Maximiliane'), findsNothing);
+  });
+
+  testWidgets('"Keep the file" keeps the file', (t) async {
+    await phone(t);
+    await openDemo(t);
+    await tap(t, find.text('Ines, physio'));
+    await tap(t, find.text('Tobias Adeyemi'));
+    await tap(t, find.text('Delete this patient'));
+    await tap(t, find.text('Keep the file'), 1500);
+    expect(find.text('Delete this patient'), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await pass(t, 900);
+    expect(find.text('Tobias Adeyemi'), findsOneWidget);
+  });
+
+  testWidgets('the demo keeps its things apart, and stops reminding', (
+    t,
+  ) async {
+    await phone(t);
+    final store = MemoryStore();
+    final bell = FakeBell();
+    await openDemo(t, store: store, bell: bell);
+    await tap(t, find.byTooltip('Reminder'));
+    await tap(t, find.text('19:00'));
+    expect(bell.times, isNotEmpty);
+    expect(store.data, isNotEmpty);
+    expect(store.data.keys.where((k) => !k.startsWith('demo.')), isEmpty);
+    await t.binding.handlePopRoute();
+    await pass(t, 900);
+    await tap(t, find.byTooltip('About this demo'));
+    await tap(t, find.text('Leave the demo'));
+    expect(find.text('Try it, no sign-up'), findsOneWidget);
+    expect(bell.times, isEmpty);
+    expect(store.data['demo.reminder'], isNull);
+  });
+
+  testWidgets('a session shows the goal it had, not the one of today', (
+    t,
+  ) async {
+    await phone(t);
+    const asked = PlanItem(Exercise.arm, Side.right, 2, 95);
+    final day = DateTime.utc(2026, 12, 9);
+    await t.pumpWidget(
+      MaterialApp(
+        home: SessionPage(
+          name: 'Rosa',
+          session: Session(
+            id: 'a',
+            plan: 'b',
+            day: day,
+            ending: Ending.left,
+            started: day,
+            finished: day,
+            items: const [
+              DoneItem(asked, [Move(97, 2000, MoveKind.full)]),
+            ],
+          ),
+        ),
+      ),
+    );
+    expect(find.textContaining('1 of 2, goal 95°'), findsOneWidget);
+  });
+
+  testWidgets('a week counts from the day of the first plan', (t) async {
+    await phone(t);
+    PatientFile file(DateTime sent) => PatientFile(
+      id: 'a',
+      name: 'Rosa',
+      connected: true,
+      today: DateTime.utc(2026, 12, 15),
+      sessions: const [],
+      plans: [
+        Plan(
+          id: 'p',
+          version: 1,
+          weekdays: const [1],
+          note: '',
+          day: sent,
+          items: const [PlanItem(Exercise.arm, Side.right, 2, 95)],
+        ),
+      ],
+    );
+    for (final (sent, last) in [(13, findsOneWidget), (14, findsNothing)]) {
+      await t.pumpWidget(
+        MaterialApp(
+          home: Material(
+            child: ListView(
+              children: progress(file(DateTime.utc(2026, 12, sent))),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('This week'), findsOneWidget);
+      expect(find.text('Last week'), last);
+    }
+  });
+
+  testWidgets('a wrong address leads to the start', (t) async {
+    t.platformDispatcher.defaultRouteNameTestValue = '/nonsense/7?x=1';
+    await phone(t);
+    await t.pumpWidget(FantailApp(Parts(store: MemoryStore())));
+    await pass(t, 1600);
+    expect(find.text('Try it, no sign-up'), findsOneWidget);
+  });
+
+  testWidgets('the licences name the model and the letters', (t) async {
+    final names = {await for (final l in licences()) ...l.packages};
+    expect(names, hasLength(2));
+    await phone(t);
+    await t.pumpWidget(FantailApp(Parts(store: MemoryStore())));
+    await pass(t, 1600);
+    await tap(t, find.text('Licences'));
+    expect(find.byType(LicensePage), findsOneWidget);
   });
 
   testWidgets('the demo starts again as it was', (t) async {
