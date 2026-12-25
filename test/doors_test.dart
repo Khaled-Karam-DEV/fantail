@@ -161,6 +161,17 @@ void main() {
     expect(find.textContaining('2 exercises'), findsOneWidget);
   });
 
+  testWidgets('a new patient has one week, not three empty ones', (t) async {
+    await open(t);
+    final (ines, rosa, code) = await clinic();
+    await enter(t, code);
+    await Clinic(cloud).finish(sent((await ines.file(rosa)).plan!.id));
+    await open(t, again: true);
+    await tap(t, find.byTooltip('Your weeks'));
+    expect(find.text('This week'), findsOneWidget);
+    expect(find.text('Last week'), findsNothing);
+  });
+
   testWidgets('a code whose answer got lost still leads in', (t) async {
     await open(t);
     final (_, _, code) = await clinic();

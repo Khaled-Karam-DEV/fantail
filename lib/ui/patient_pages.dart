@@ -246,10 +246,13 @@ class WeeksPage extends StatelessWidget {
 
 /// The same picture for the patient and for the physio.
 List<Widget> progress(PatientFile file) => [
-  for (var i = 0; i < 4; i++) ...[
-    _Week(file, addDays(mondayOf(file.today), -7 * i), i),
-    const SizedBox(height: 20),
-  ],
+  for (var i = 0; i < 4; i++)
+    // Before the first plan there is nothing to show.
+    if (i == 0 ||
+        file.planOn(addDays(mondayOf(file.today), 6 - 7 * i)) != null) ...[
+      _Week(file, addDays(mondayOf(file.today), -7 * i), i),
+      const SizedBox(height: 20),
+    ],
   Semantics(
     header: true,
     child: const Text('How far each week', style: Look.head),
