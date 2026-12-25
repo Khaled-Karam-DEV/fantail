@@ -133,6 +133,7 @@ class Pace {
 
   final _steps = <int>[];
   int _sum = 0;
+  int? _since;
 
   void add(int ms) {
     step = last < 0 ? 1000 : ms - last;
@@ -144,7 +145,13 @@ class Pace {
       }
       if (_sum >= _span) {
         final middle = ([..._steps]..sort())[_steps.length ~/ 2];
-        slow = min(middle, _sum / _steps.length) > (slow ? _fine : _slow);
+        if (min(middle, _sum / _steps.length) > (slow ? _fine : _slow)) {
+          _since ??= ms;
+          slow = ms - _since! >= 1000;
+        } else {
+          _since = null;
+          slow = false;
+        }
       }
     }
     last = ms;
