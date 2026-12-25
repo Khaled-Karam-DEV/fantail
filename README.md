@@ -104,7 +104,7 @@ The counting is tested with good, half, fast, slow and shaky movements, and with
 - The clinic and everybody in it are invented.
 - A release build is signed with the debug key of the computer that made it. That is for trying out, not for a store, and a build from another computer does not install over it.
 - The real side was run on a local Supabase only. Nothing is hosted, and there is no app file to download here: to try it, build it.
-- The code has no licence yet. You can read it and try it; to use it in something of your own, ask first.
+- The code is under the [MIT licence](LICENSE): use it as you like and keep the copyright line. The parts by others, below, keep their own licences.
 
 ## Other people's work
 
