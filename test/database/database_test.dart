@@ -491,6 +491,8 @@ void main() {
         await u.rosa.finish(s);
         final code = (await u.ines.newCode(u.id)).code;
         await w.signUp('new');
+        // The first code of a patient takes another way than a newer one.
+        if (i % 4 == 3) await db.execute('delete from codes');
         final ines = Clinic(PgWire(two[1], w.id('ines'), false));
         final rosa = Clinic(PgWire(two[0], w.id('rosa'), true));
         final got = await race([
