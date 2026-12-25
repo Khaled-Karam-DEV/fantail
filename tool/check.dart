@@ -16,7 +16,17 @@ final _parts = <String, Future<bool> Function()>{
   'web': () =>
       _run('flutter', ['build', 'web', '--release', '--no-web-resources-cdn']),
   'apk': () async =>
-      await _run('flutter', ['build', 'apk', '--release']) && _permissions(),
+      await _run('flutter', [
+        'build',
+        'apk',
+        '--release',
+        // One kind of processor is enough to know that it builds.
+        if (Platform.environment['CI'] == 'true') ...[
+          '--target-platform',
+          'android-arm64',
+        ],
+      ]) &&
+      _permissions(),
 };
 
 Future<void> main(List<String> wanted) async {
