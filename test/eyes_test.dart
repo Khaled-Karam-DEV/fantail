@@ -198,15 +198,17 @@ void main() {
         }),
       );
       // The screen takes so long that timers only run this often.
-      for (var t = 0; t < 22000; t += every) {
+      for (var t = 0; t < 28000; t += every) {
         time.elapseBlocking(Duration(milliseconds: every));
         time.elapse(Duration.zero);
       }
       unawaited(eyes.close());
       return n;
     });
-    expect(counted(33), 4);
-    expect(counted(400), 4);
+    // Good, good, half, good, shaky, good, and one second between the rounds.
+    for (final every in [33, 100, 400, 900]) {
+      expect(counted(every), 5, reason: 'every $every ms');
+    }
   });
 
   test('the tracker answers, and can be closed while it is looking', () async {
