@@ -2,9 +2,9 @@
 
 Home exercises for small physiotherapy clinics: the physio sends a plan, the patient does it in front of the phone, and the camera counts each full movement.
 
-[![The film: a paper fan opens with each movement that counts](media/preview.webp)](media/fantail.mp4)
+[![The film: a paper fan opens with each movement that counts](media/preview.webp)](https://github.com/Khaled-Karam-DEV/fantail/raw/main/media/fantail.mp4)
 
-*Press it for the whole film, 32 seconds with sound.*
+*Press it to download the whole film: 32 seconds with sound, 5 MB.*
 
 ![Fantail: home exercises, counted by the phone](media/cover.png)
 
