@@ -75,14 +75,20 @@ Future<String> sendPlan(
 
 /// Ines with Rosa, connected and with a plan.
 Future<({Clinic ines, Clinic rosa, String id, String plan})> usual(
-  World w,
-) async {
+  World w, {
+  List<int> weekdays = const [1, 3, 5],
+}) async {
   final ines = w.as('ines');
   await ines.openClinic('Ines Calloway', 'Millrace Physio', 'UTC');
   final id = await addPatient(ines);
   final rosa = w.as('rosa', anonymous: true);
   await rosa.useCode((await ines.newCode(id)).code);
-  return (ines: ines, rosa: rosa, id: id, plan: await sendPlan(ines, id));
+  return (
+    ines: ines,
+    rosa: rosa,
+    id: id,
+    plan: await sendPlan(ines, id, weekdays: weekdays),
+  );
 }
 
 /// The demo and the database must answer every one of these the same way.
@@ -199,6 +205,40 @@ void cases(Future<World> Function() fresh) {
       final u = await usual(w);
       await expectLater(sendPlan(u.ines, u.id), refuses(Refusal.changed));
       expect((await u.ines.file(u.id)).plans, hasLength(1));
+    });
+    test('the same id with another goal is not taken for sent', () async {
+      final u = await usual(w);
+      final id = newId();
+      Future<void> send(PlanItem item) => u.ines.sendPlan(
+        u.id,
+        id: id,
+        base: 1,
+        weekdays: [1],
+        note: '',
+        items: [item],
+      );
+      await send(const PlanItem(Exercise.arm, Side.right, 5, 150));
+      await expectLater(
+        send(const PlanItem(Exercise.arm, Side.right, 5, 60)),
+        refuses(Refusal.different),
+      );
+      expect((await u.ines.file(u.id)).plan!.items.single.goal, 150);
+    });
+    test('two hundred patients, and not one more', () async {
+      final u = await usual(w);
+      for (var i = 1; i < 200; i++) {
+        await u.ines.addPatient(newId(), 'Patient $i');
+      }
+      await expectLater(
+        u.ines.addPatient(newId(), 'One more'),
+        refuses(Refusal.full),
+      );
+      expect(await u.ines.files(DateTime.utc(2000)), hasLength(200));
+    });
+    test('a name corrected before the second try is the name', () async {
+      final u = await usual(w);
+      await u.ines.addPatient(u.id, 'Rosalind');
+      expect((await u.ines.file(u.id)).name, 'Rosalind');
     });
     test('sending the same form twice is one version', () async {
       final u = await usual(w);
@@ -342,7 +382,9 @@ void cases(Future<World> Function() fresh) {
           ],
         ),
       );
-      await u.rosa.finish(sent(u.plan, hurt: {'position': 2, 'degrees': 61}));
+      await u.rosa.finish(
+        sent(u.plan, hurt: {'position': 2, 'move': 1, 'degrees': 61}),
+      );
       final f = await u.ines.file(u.id);
       expect(f.sessions.map((s) => s.ending).toSet(), {
         Ending.left,
@@ -353,7 +395,11 @@ void cases(Future<World> Function() fresh) {
     test('pain before the first movement is kept', () async {
       final u = await usual(w);
       await u.rosa.finish(
-        sent(u.plan, items: [[], []], hurt: {'position': 1, 'degrees': 0}),
+        sent(
+          u.plan,
+          items: [[], []],
+          hurt: {'position': 1, 'move': 0, 'degrees': 0},
+        ),
       );
       expect((await u.ines.file(u.id)).newHurts, hasLength(1));
     });
@@ -430,7 +476,15 @@ void cases(Future<World> Function() fresh) {
           [full(121)],
           [],
         ],
-        {'position': 3, 'degrees': 9},
+        {'position': 3, 'move': 1, 'degrees': 9},
+      ),
+      (
+        'pain in a movement that is not there',
+        [
+          [full(121)],
+          [],
+        ],
+        {'position': 1, 'move': 3, 'degrees': 9},
       ),
     ]) {
       test('refuses $name', () async {
@@ -472,7 +526,7 @@ void cases(Future<World> Function() fresh) {
   group('pain', () {
     test('gets its place once, and is seen by the physio', () async {
       final u = await usual(w);
-      final s = sent(u.plan, hurt: {'position': 1, 'degrees': 84});
+      final s = sent(u.plan, hurt: {'position': 1, 'move': 1, 'degrees': 84});
       final id = s['id']! as String;
       await u.rosa.finish(s);
       await u.rosa.sayWhere(id, Place.shoulder);
@@ -493,6 +547,36 @@ void cases(Future<World> Function() fresh) {
       // The session itself can still arrive a second time.
       await u.rosa.finish(s);
     });
+    test('can be told after the end, once', () async {
+      final u = await usual(w);
+      final s = sent(u.plan);
+      final id = s['id']! as String;
+      const hurt = Hurt(1, 2, 118);
+      await expectLater(u.rosa.sayHurt(id, hurt), refuses(Refusal.notYours));
+      await u.rosa.finish(s);
+      for (final no in [const Hurt(3, 0, 0), const Hurt(1, 9, 90)]) {
+        await expectLater(u.rosa.sayHurt(id, no), refuses(Refusal.bad));
+      }
+      await expectLater(u.ines.sayHurt(id, hurt), refuses(Refusal.notYours));
+      await u.rosa.sayHurt(id, hurt);
+      await u.rosa.sayHurt(id, hurt);
+      await expectLater(
+        u.rosa.sayHurt(id, const Hurt(1, 1, 118)),
+        refuses(Refusal.different),
+      );
+      await u.rosa.sayWhere(id, Place.shoulder);
+      final f = await u.ines.file(u.id);
+      // What was done stays what it was.
+      expect(f.newHurts.single.ending, Ending.done);
+      expect(f.newHurts.single.hurt!.toJson(), {
+        'position': 1,
+        'move': 2,
+        'degrees': 118,
+        'place': 'shoulder',
+        'seen': false,
+      });
+      await u.rosa.finish(s);
+    });
     test('a place needs a pain', () async {
       final u = await usual(w);
       final s = sent(u.plan);
@@ -507,7 +591,7 @@ void cases(Future<World> Function() fresh) {
   group('nobody reaches somebody else', () {
     test('another physio', () async {
       final u = await usual(w);
-      final s = sent(u.plan, hurt: {'position': 1, 'degrees': 84});
+      final s = sent(u.plan, hurt: {'position': 1, 'move': 1, 'degrees': 84});
       await u.rosa.finish(s);
       final max = w.as('max');
       await max.openClinic('Max', 'Elsewhere', 'UTC');
@@ -579,7 +663,9 @@ void cases(Future<World> Function() fresh) {
 
   test('forgetting a patient takes everything, and the phone is out', () async {
     final u = await usual(w);
-    await u.rosa.finish(sent(u.plan, hurt: {'position': 1, 'degrees': 84}));
+    await u.rosa.finish(
+      sent(u.plan, hurt: {'position': 1, 'move': 1, 'degrees': 84}),
+    );
     await u.ines.newCode(u.id);
     await u.ines.forgetPatient(u.id);
     expect(await u.rosa.whoAmI(), isA<Stranger>());

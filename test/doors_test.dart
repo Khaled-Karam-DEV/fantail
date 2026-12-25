@@ -1,3 +1,4 @@
+import 'package:fantail/app/outbox.dart';
 import 'package:fantail/app/store.dart';
 import 'package:fantail/data/clinic.dart';
 import 'package:fantail/data/cloud.dart';
@@ -17,13 +18,24 @@ class _Clinic implements Cloud {
   final DemoClinic clinic;
   Wire? _in;
 
+  /// The clinic hears the code, but the phone does not hear its yes.
+  bool loseCode = false;
+  bool up = true;
+  int finished = 0;
+
   @override
   Duration get patience => Duration.zero;
   @override
   bool get signedIn => _in != null;
   @override
-  Future<Object?> call(String name, Map<String, Object?> args) =>
-      _in!.call(name, args);
+  Future<Object?> call(String name, Map<String, Object?> args) async {
+    if (!up) throw const NoAnswer();
+    final a = await _in!.call(name, args);
+    if (name == 'finish_session') finished++;
+    if (name == 'use_code' && loseCode) throw const NoAnswer();
+    return a;
+  }
+
   @override
   Future<void> beNobody() async =>
       _in ??= clinic.as('somebody', anonymous: true);
@@ -41,13 +53,22 @@ class _Clinic implements Cloud {
 void main() {
   late _Clinic cloud;
 
-  Future<void> open(WidgetTester t) async {
+  late MemoryStore store;
+
+  /// [again]: the app is closed and opened, the phone and the clinic stay.
+  Future<void> open(WidgetTester t, {bool again = false}) async {
     await phone(t);
-    cloud = _Clinic(DemoClinic(clock: () => DateTime.now().toUtc()));
+    if (!again) {
+      cloud = _Clinic(DemoClinic(clock: () => DateTime.now().toUtc()));
+      store = MemoryStore();
+    }
     await t.pumpWidget(
       MaterialApp(
         theme: Look.theme,
-        home: Shell(Parts(store: MemoryStore(), cloud: cloud)),
+        home: Shell(
+          Parts(store: store, cloud: cloud),
+          key: UniqueKey(),
+        ),
       ),
     );
     await pass(t);
@@ -103,17 +124,121 @@ void main() {
     expect(cloud.signedIn, isFalse);
   });
 
-  testWidgets('a patient comes in with a code', (t) async {
-    await open(t);
+  /// A clinic with Rosa, and a code for them.
+  Future<(Clinic, String, String)> clinic() async {
     final ines = Clinic(cloud.clinic.as('ines@millrace.test'));
     await ines.openClinic('Ines Calloway', 'Millrace Physio', 'UTC');
     final rosa = await addPatient(ines, 'Rosa Lindqvist');
     await sendPlan(ines, rosa, weekdays: [1, 2, 3, 4, 5, 6, 7]);
-    final code = await ines.newCode(rosa);
+    return (ines, rosa, (await ines.newCode(rosa)).code);
+  }
+
+  Future<void> enter(WidgetTester t, String code) async {
     await tap(t, find.text('I have a code'));
-    await t.enterText(find.byType(TextField), code.code.toLowerCase());
+    await t.enterText(find.byType(TextField), code.toLowerCase());
     await pass(t, 100);
     await tap(t, find.text('Connect'));
+  }
+
+  testWidgets('a patient comes in with a code', (t) async {
+    await open(t);
+    final (_, _, code) = await clinic();
+    await enter(t, code);
     expect(find.textContaining('2 exercises'), findsOneWidget);
+  });
+
+  testWidgets('a code whose answer got lost still leads in', (t) async {
+    await open(t);
+    final (_, _, code) = await clinic();
+    cloud.loseCode = true;
+    await enter(t, code);
+    expect(find.text('Connect'), findsOneWidget);
+    cloud.loseCode = false;
+    await tap(t, find.text('Connect'));
+    expect(find.textContaining('2 exercises'), findsOneWidget);
+  });
+
+  testWidgets('a patient who opens the app without signal is still there', (
+    t,
+  ) async {
+    await open(t);
+    final (_, _, code) = await clinic();
+    await enter(t, code);
+    cloud.up = false;
+    await open(t, again: true);
+    expect(find.textContaining('2 exercises'), findsOneWidget);
+    expect(find.textContaining('No signal'), findsOneWidget);
+  });
+
+  testWidgets('a session that waits goes out when the app is opened again', (
+    t,
+  ) async {
+    await open(t);
+    final (ines, rosa, code) = await clinic();
+    await enter(t, code);
+    final own = OwnStore(store, rosa);
+    final plan = (await ines.file(rosa)).plan!;
+    cloud.up = false;
+    await own.write('outbox', [Letter.session(sent(plan.id), plan).toJson()]);
+    await open(t, again: true);
+    expect(find.textContaining('1 session waiting'), findsOneWidget);
+    cloud.up = true;
+    // Long before the next try by the clock.
+    t.binding
+      ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await pass(t, 500);
+    expect(cloud.finished, 1);
+    expect(find.textContaining('waiting'), findsNothing);
+  });
+
+  testWidgets('a session the clinic refused is told', (t) async {
+    await open(t);
+    final (ines, rosa, code) = await clinic();
+    await enter(t, code);
+    final plan = (await ines.file(rosa)).plan!;
+    await OwnStore(store, rosa).write('outbox', [
+      Letter.session(sent(plan.id, items: [[], []]), plan).toJson(),
+    ]);
+    await open(t, again: true);
+    expect(find.textContaining('could not be sent'), findsOneWidget);
+  });
+
+  testWidgets('another patient on the same phone sees nothing from before', (
+    t,
+  ) async {
+    await open(t);
+    final (ines, rosa, code) = await clinic();
+    await enter(t, code);
+    final plan = (await ines.file(rosa)).plan!;
+    await OwnStore(store, rosa).write('outbox', [
+      Letter.session(sent(plan.id, items: [[], []]), plan).toJson(),
+    ]);
+    await open(t, again: true);
+    expect(find.textContaining('could not be sent'), findsOneWidget);
+    // The same phone, given to Tobias.
+    await ines.forgetPatient(rosa);
+    final tobias = await addPatient(ines, 'Tobias Adeyemi');
+    await sendPlan(ines, tobias);
+    cloud._in = null;
+    await store.write('me', null);
+    await open(t, again: true);
+    await enter(t, (await ines.newCode(tobias)).code);
+    expect(find.textContaining('could not be sent'), findsNothing);
+    expect(await OwnStore(store, rosa).read('outbox'), isNotNull);
+  });
+
+  testWidgets('a physio who signs in ends the patient’s time on this phone', (
+    t,
+  ) async {
+    await open(t);
+    final (_, _, code) = await clinic();
+    await enter(t, code);
+    expect(await store.read('me'), isNotNull);
+    cloud._in = null;
+    await open(t, again: true);
+    await signIn(t);
+    expect(find.text('Millrace Physio'), findsOneWidget);
+    expect(await store.read('me'), isNull);
   });
 }

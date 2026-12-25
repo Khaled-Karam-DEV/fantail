@@ -133,32 +133,45 @@ enum Place { neck, shoulder, elbow, wrist, back, hip, knee, ankle }
 enum Ending { done, left, hurt }
 
 class Hurt {
-  const Hurt(this.position, this.degrees, {this.place, this.seen = false});
+  const Hurt(
+    this.position,
+    this.move,
+    this.degrees, {
+    this.place,
+    this.seen = false,
+  });
 
   factory Hurt.read(Json j) => Hurt(
     j['position']! as int,
+    j['move']! as int,
     j['degrees']! as int,
     place: switch (j['place']) {
       final String p => Place.values.byName(p),
       _ => null,
     },
-    seen: j['seen']! as bool,
+    seen: j['seen'] as bool? ?? false,
   );
 
   /// Which exercise it was, counted from 1.
   final int position;
 
-  /// How far the limb was when it hurt.
+  /// Which movement of that exercise, counted from 1, with the ones that did
+  /// not count. 0: before the first one.
+  final int move;
+
+  /// How far that movement went. Not where exactly it hurt: the phone stands
+  /// too far away for a tap in the same moment.
   final int degrees;
   final Place? place;
   final bool seen;
 
-  Json toJson() => {
-    'position': position,
-    'degrees': degrees,
-    'place': place?.name,
-    'seen': seen,
-  };
+  /// What the phone says about it. The rest is added later.
+  Json get sent => {'position': position, 'move': move, 'degrees': degrees};
+
+  Hurt at(Place? place) =>
+      Hurt(position, move, degrees, place: place, seen: seen);
+
+  Json toJson() => {...sent, 'place': place?.name, 'seen': seen};
 }
 
 List<Object> moveJson(Move m) => [m.peak, m.ms, m.kind.name];
@@ -279,6 +292,15 @@ class PatientFile {
 
   /// Newest first.
   final List<Session> sessions;
+
+  PatientFile withSessions(List<Session> s) => PatientFile(
+    id: id,
+    name: name,
+    connected: connected,
+    today: today,
+    plans: plans,
+    sessions: s,
+  );
 
   Plan? get plan => plans.isEmpty ? null : plans.last;
 

@@ -101,7 +101,7 @@ class WeekFans extends StatelessWidget {
     DayMark.missed => 'not done',
     DayMark.left => 'partly done',
     DayMark.done => 'done',
-    DayMark.hurt => 'stopped, it hurt',
+    DayMark.hurt => 'it hurt',
   };
 
   @override
@@ -304,26 +304,31 @@ class _ReachPainter extends CustomPainter {
 
 /// Every movement of one exercise in one session, in order.
 class MoveFans extends StatelessWidget {
-  const MoveFans(this.item, {this.hurtAt, super.key});
+  const MoveFans(this.item, {this.hurt, super.key});
 
   final DoneItem item;
 
-  /// The movement that was going on when it hurt.
-  final int? hurtAt;
+  /// The pain, if it was in this exercise.
+  final Hurt? hurt;
 
   @override
   Widget build(BuildContext context) => Wrap(
     spacing: 4,
     runSpacing: 8,
     children: [
-      for (final m in item.moves)
-        _one(
-          m.peak,
-          m.counted ? '${five(m.peak)}°' : _short(m.kind),
-          m.counted,
-          null,
-        ),
-      if (hurtAt case final h?) _one(max(h, 12), 'hurt', true, h.toDouble()),
+      for (final (i, m) in item.moves.indexed)
+        if (hurt?.move == i + 1)
+          _one(m.peak, 'hurt', true, m.peak.toDouble())
+        else
+          _one(
+            m.peak,
+            m.counted ? '${five(m.peak)}°' : _short(m.kind),
+            m.counted,
+            null,
+          ),
+      // It was not finished, or not even begun.
+      if (hurt case final h? when h.move == 0 || h.move > item.moves.length)
+        _one(max(h.degrees, 12), 'hurt', true, h.degrees.toDouble()),
     ],
   );
 

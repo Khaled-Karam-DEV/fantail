@@ -33,7 +33,7 @@ extension Weeks on PatientFile {
 
   DayMark mark(DateTime day) {
     final all = on(day);
-    if (all.any((s) => s.ending == Ending.hurt)) return DayMark.hurt;
+    if (all.any((s) => s.hurt != null)) return DayMark.hurt;
     if (all.any((s) => s.ending == Ending.done)) return DayMark.done;
     if (all.isNotEmpty) return DayMark.left;
     if (!asked(day)) return DayMark.free;

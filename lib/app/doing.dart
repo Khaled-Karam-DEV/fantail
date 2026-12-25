@@ -54,7 +54,7 @@ class Doing {
   }
 
   /// Ends the session. The second call changes nothing.
-  Json finish(DateTime now, {int? hurtAt}) {
+  Json finish(DateTime now, {Hurt? hurt}) {
     if (sent case final s?) return s;
     // A clock that was set back must not make a session that cannot be kept.
     final end = now.isBefore(started) ? started : now;
@@ -66,9 +66,7 @@ class Doing {
       'items': [
         for (final m in moves) [for (final x in m) moveJson(x)],
       ],
-      'hurt': hurtAt == null
-          ? null
-          : {'position': index + 1, 'degrees': hurtAt.clamp(0, 180)},
+      'hurt': hurt?.sent,
     };
   }
 

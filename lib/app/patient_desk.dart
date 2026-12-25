@@ -21,9 +21,17 @@ class PatientDesk extends ChangeNotifier {
   final PatientMe me;
   final DateTime Function() clock;
 
-  late final outbox = Outbox(clinic, _store, onChange: _sent);
+  late final outbox = Outbox(
+    clinic,
+    _store,
+    onChange: _sent,
+    onArrived: _arrived,
+  );
 
   PatientFile? _file;
+
+  /// The clinic has them, but the copy here is older.
+  final _fresh = <String, Session>{};
 
   /// The newest answer did not arrive. What is shown is an older copy.
   bool stale = false;
@@ -34,16 +42,29 @@ class PatientDesk extends ChangeNotifier {
   bool _closed = false;
 
   Future<void> open() async {
-    final copy = await _store.read('file');
-    if (copy is Map) _file = PatientFile.read(copy.cast());
-    await outbox.open();
-    // A session that was cut off counts as far as it went.
-    final cut = await _store.read('doing');
-    if (cut is Map) {
-      final d = Doing.read(cut.cast());
-      if (!d.empty || d.over) await _post(d, d.last);
-      await _store.write('doing', null);
+    // Each piece alone: one that can't be read must not hold up the others.
+    try {
+      final copy = await _store.read('file');
+      if (copy is Map) _file = PatientFile.read(copy.cast());
+    } on Object {
+      // The clinic sends a new one.
     }
+    try {
+      await outbox.open();
+    } on Object {
+      // Written by another version of the app.
+    }
+    // A session that was cut off counts as far as it went.
+    try {
+      final cut = await _store.read('doing');
+      if (cut is Map) {
+        final d = Doing.read(cut.cast());
+        if (!d.empty || d.over) await _post(d, d.last);
+      }
+    } on Object {
+      // As above.
+    }
+    await _keep('doing', null);
     _changed();
     unawaited(outbox.send());
     await refresh();
@@ -55,7 +76,10 @@ class PatientDesk extends ChangeNotifier {
       if (_closed) return;
       _file = f;
       stale = out = false;
-      await _store.write('file', f.toJson());
+      for (final s in f.sessions) {
+        _fresh.remove(s.id);
+      }
+      await _keep('file', _copy!.toJson());
     } on NoAnswer {
       stale = true;
     } on Refused {
@@ -64,9 +88,42 @@ class PatientDesk extends ChangeNotifier {
     _changed();
   }
 
+  /// Not written is not lost: it is still in the memory.
+  Future<void> _keep(String key, Object? value) async {
+    try {
+      await _store.write(key, value);
+    } on Object {
+      // A full phone. The outbox says so when something waits.
+    }
+  }
+
+  void _arrived(Letter l) {
+    if (l.body != null) {
+      _fresh[l.session] = _local(l);
+    } else {
+      final s = _copy?.sessions.where((s) => s.id == l.session).firstOrNull;
+      if (s == null) return;
+      final hurt = l.hurt ?? s.hurt;
+      if (hurt == null) return;
+      _fresh[l.session] = s.withHurt(hurt.at(l.place ?? s.hurt?.place));
+    }
+    if (_copy case final c?) unawaited(_keep('file', c.toJson()));
+  }
+
+  /// The clinic's copy, with what has arrived there since.
+  PatientFile? get _copy {
+    final f = _file;
+    if (f == null || _fresh.isEmpty) return f;
+    return f.withSessions([
+      for (final s in _fresh.values.toList().reversed)
+        if (!f.sessions.any((o) => o.id == s.id)) s,
+      for (final s in f.sessions) _fresh[s.id] ?? s,
+    ]);
+  }
+
   /// The clinic's copy, with what still waits on this phone.
   PatientFile? get file {
-    final f = _file;
+    final f = _copy;
     if (f == null) return null;
     final known = {for (final s in f.sessions) s.id};
     final day = dayOf(clock());
@@ -80,7 +137,11 @@ class PatientDesk extends ChangeNotifier {
       sessions: [
         for (final l in outbox.waiting.reversed)
           if (l.body != null && !known.contains(l.session)) _local(l),
-        ...f.sessions,
+        for (final s in f.sessions)
+          if (outbox.hurtOf(s.id) case final h? when s.hurt == null)
+            s.withHurt(h.at(outbox.placeOf(s.id)))
+          else
+            s,
       ],
     );
   }
@@ -93,7 +154,8 @@ class PatientDesk extends ChangeNotifier {
           for (final x in m! as List<Object?>) readMove(x),
         ]),
     ];
-    final h = b['hurt'] as Map?;
+    final h = b['hurt'] == null ? null : Hurt.read((b['hurt']! as Map).cast());
+    final hurt = h ?? outbox.hurtOf(l.session);
     final end = DateTime.parse(b['finished']! as String);
     return Session(
       id: l.session,
@@ -107,13 +169,7 @@ class PatientDesk extends ChangeNotifier {
       started: DateTime.parse(b['started']! as String),
       finished: end,
       items: items,
-      hurt: h == null
-          ? null
-          : Hurt(
-              h['position']! as int,
-              h['degrees']! as int,
-              place: outbox.placeOf(l.session),
-            ),
+      hurt: hurt?.at(outbox.placeOf(l.session)),
     );
   }
 
@@ -125,7 +181,7 @@ class PatientDesk extends ChangeNotifier {
   Future<void> add(Move m) async {
     doing!.add(m, clock());
     _changed();
-    await _store.write('doing', doing!.toJson());
+    await _keep('doing', doing!.toJson());
   }
 
   void next() {
@@ -134,31 +190,37 @@ class PatientDesk extends ChangeNotifier {
   }
 
   /// Ends the session. An empty one without pain is not a session.
-  Future<void> finish({int? hurtAt}) async {
+  Future<void> finish({Hurt? hurt}) async {
     final d = doing;
     if (d == null || d.over) return;
-    if (d.empty && hurtAt == null) {
+    if (d.empty && hurt == null) {
       doing = null;
       _changed();
       return;
     }
-    d.finish(clock(), hurtAt: hurtAt);
-    // Written first as it is sent: if the phone dies now, the same content is
-    // sent again, and the clinic knows it.
-    await _store.write('doing', d.toJson());
+    d.finish(clock(), hurt: hurt);
     await _post(d, clock());
-    await _store.write('doing', null);
+    await _keep('doing', null);
     _changed();
   }
 
-  Future<void> _post(Doing d, DateTime end) =>
-      outbox.add(Letter.session(d.finish(end), d.plan));
+  /// It hurt after all, when [d] was already over.
+  Future<void> hurtAfter(Doing d, Hurt hurt) {
+    if (d.over) return outbox.add(Letter.hurt(d.id, hurt));
+    // Nothing was done, so nothing was sent.
+    doing = d;
+    return finish(hurt: hurt);
+  }
+
+  /// Written first as it is sent: if the phone dies then, the same content is
+  /// sent again, and the clinic knows it.
+  Future<void> _post(Doing d, DateTime end) => outbox.add(
+    Letter.session(d.finish(end), d.plan),
+    first: () => _store.write('doing', d.toJson()),
+  );
 
   Future<void> sayWhere(String session, Place place) =>
       outbox.add(Letter.place(session, place));
-
-  /// Whether the clinic has this session.
-  bool arrived(String session) => outbox.sessionLetter(session) == null;
 
   void _sent() {
     _changed();

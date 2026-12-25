@@ -33,6 +33,7 @@ class PgWire implements Wire {
 
   static const _types = {
     'p': 'jsonb',
+    'p_hurt': 'jsonb',
     'p_items': 'jsonb',
     'p_weekdays': 'int[]',
     'p_base': 'int',
@@ -43,7 +44,11 @@ class PgWire implements Wire {
   };
 
   @override
-  Future<Object?> call(String name, Json args) => db.runTx((t) async {
+  Future<Object?> call(String name, Json args) =>
+      db.runTx((t) => ask(t, name, args));
+
+  /// The same inside a transaction that goes on.
+  Future<Object?> ask(TxSession t, String name, Json args) async {
     await t.execute(
       Sql.named("select set_config('request.jwt.claims', @c, true)"),
       parameters: {
@@ -70,7 +75,7 @@ class PgWire implements Wire {
     );
     final text = r.single.single as String?;
     return text == null ? null : jsonDecode(text);
-  });
+  }
 }
 
 class PgWorld implements World {
@@ -194,7 +199,11 @@ void main() {
           for (final f in [
             'readable', 'my_physio', 'who', 'patient_file', 'patient_files', //
             'open_clinic', 'add_patient', 'new_code', 'use_code', 'send_plan',
-            'finish_session', 'say_where', 'saw_hurt', 'forget_patient',
+            'finish_session',
+            'say_hurt',
+            'say_where',
+            'saw_hurt',
+            'forget_patient',
           ])
             'authenticated $f',
         },
@@ -221,7 +230,9 @@ void main() {
   test('reading tables directly shows only what is yours', () async {
     final w = await fresh();
     final u = await usual(w);
-    await u.rosa.finish(sent(u.plan, hurt: {'position': 1, 'degrees': 84}));
+    await u.rosa.finish(
+      sent(u.plan, hurt: {'position': 1, 'move': 1, 'degrees': 84}),
+    );
     await w.signUp('stranger');
     const tables = [
       'physios', 'plans', 'plan_items', 'sessions', 'session_items', 'hurts', //
@@ -255,7 +266,9 @@ void main() {
   test('not even the owner changes what is finished', () async {
     final w = await fresh();
     final u = await usual(w);
-    await u.rosa.finish(sent(u.plan, hurt: {'position': 1, 'degrees': 84}));
+    await u.rosa.finish(
+      sent(u.plan, hurt: {'position': 1, 'move': 1, 'degrees': 84}),
+    );
     for (final sql in [
       'update sessions set day = day - 1',
       "update sessions set ending = 'done'",
@@ -339,6 +352,32 @@ void main() {
         );
         expect((await u.ines.file(u.id)).sessions, hasLength(1));
       }
+    });
+    test('a phone that is being replaced has to wait, and hears it', () async {
+      final w = await fresh();
+      final u = await usual(w);
+      final code = (await u.ines.newCode(u.id)).code;
+      await w.signUp('new');
+      Object? said;
+      late Future<void> old;
+      await two[0].runTx((t) async {
+        await PgWire(
+          two[0],
+          w.id('new'),
+          true,
+        ).ask(t, 'use_code', {'p_code': code});
+        old = Clinic(PgWire(two[1], w.id('rosa'), true))
+            .finish(sent(u.plan))
+            .then((_) => said = 'ok', onError: (Object e) => said = e);
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        expect(said, isNull);
+      });
+      await old;
+      expect(
+        said,
+        isA<Refused>().having((e) => e.why, 'why', Refusal.notYours),
+      );
+      expect((await u.ines.file(u.id)).sessions, isEmpty);
     });
     test('two forms: one plan wins, the other hears it', () async {
       for (var i = 0; i < 25; i++) {

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../app/demo.dart';
+import '../app/outbox.dart';
 import '../app/patient_desk.dart';
 import '../app/run.dart';
 import '../app/voice.dart';
@@ -195,8 +196,13 @@ class _ExercisePageState extends State<ExercisePage>
     final run = _run!;
     final dt = min(.1, (now - _before).inMicroseconds / 1e6);
     _before = now;
-    final target = run.body;
-    if (target != null && !run.over) {
+    // Whoever said that it hurts has walked over by now. What is shown is the
+    // movement that hurt.
+    final h = run.hurt;
+    final target = h == null
+        ? run.body
+        : pose(0, run.item.exercise, run.item.side, max(12, h.degrees / 1));
+    if (target != null && (h != null || !run.over)) {
       // Glide between two pictures of the camera instead of jumping.
       final t = 1 - exp(-dt / .045);
       final old = _spots;
@@ -210,7 +216,8 @@ class _ExercisePageState extends State<ExercisePage>
                   s.sure,
                 ),
       ];
-      _opened += (run.reading.opened - _opened) * t;
+      final open = h?.degrees.toDouble() ?? run.reading.opened;
+      _opened += (open - _opened) * t;
       final around = Framing.around(target, run.item.exercise, run.item.side);
       _framing = _framing?.toward(around, 1 - exp(-dt / .9)) ?? around;
       if (_kept case final k?) _kept = min(178, max(k, _opened));
@@ -562,7 +569,7 @@ class _ExercisePageState extends State<ExercisePage>
           color: Look.red,
           height: _tight ? 84 : 112,
           size: _tight ? 28 : 34,
-          onTap: () => unawaited(run.finish(hurt: true)),
+          onTap: () => unawaited(run.itHurts()),
         ),
       ],
     ),
@@ -735,7 +742,7 @@ class _Hurt extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final who = desk.me.physioFirst;
-    final told = desk.arrived(run.doing.id);
+    final told = desk.outbox.trip(run.doing.id) == Trip.arrived;
     return Sheet(
       actions: [
         if (onPhysio != null)
@@ -754,10 +761,7 @@ class _Hurt extends StatelessWidget {
         Semantics(
           liveRegion: true,
           child: Text(
-            told
-                ? '$who can see it now.'
-                : '$who doesn’t know yet. It is kept on this phone and goes '
-                      'out when there is signal.',
+            tripWords(desk.outbox, run.doing.id, who, pain: true),
             style: Look.body,
           ),
         ),
@@ -812,7 +816,7 @@ class _Finished extends StatelessWidget {
       for (var i = 0; i < items.length; i++)
         d.counted(i) >= items[i].repetitions,
     ].every((x) => x);
-    final told = desk.arrived(d.id);
+    final told = desk.outbox.trip(d.id) == Trip.arrived;
     return Sheet(
       actions: [
         if (onPhysio != null)
@@ -824,6 +828,12 @@ class _Finished extends StatelessWidget {
           CardButton('Back to today', onTap: onClose)
         else
           CardButton.light('Back to today', onTap: onClose),
+        // Whoever stood two metres away can't be here in the same moment.
+        CardButton(
+          'It hurts',
+          color: Look.red,
+          onTap: () => unawaited(run.itHurts()),
+        ),
       ],
       children: [
         Semantics(
@@ -843,9 +853,7 @@ class _Finished extends StatelessWidget {
           child: Text(
             d.empty
                 ? 'Your exercises are still there when you want them.'
-                : told
-                ? '$who can see it now.'
-                : 'Kept on this phone. It goes to $who when there is signal.',
+                : tripWords(desk.outbox, d.id, who),
             style: Look.body,
           ),
         ),

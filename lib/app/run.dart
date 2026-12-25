@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
@@ -33,6 +34,9 @@ class Run extends ChangeNotifier {
   int _turn = 0; // which opening of the eyes is the valid one
   final _watch = clock.stopwatch()..start();
   Timer? _next;
+  Timer? _guard;
+  int _pictureAt = 0; // when the newest one came, or the eyes opened
+  bool _anyPicture = false;
 
   /// The newest body that was seen, for drawing.
   Body? body;
@@ -49,6 +53,15 @@ class Run extends ChangeNotifier {
   bool between = false;
   bool over = false;
   bool hurts = false;
+
+  /// Where the last real movement was: the exercise, which one, and how far.
+  /// The phone stands metres away, so whoever says that it hurts has already
+  /// let go and walked over.
+  Hurt? _lastMove;
+  Hurt? _nowMove;
+
+  /// Set together with [hurts].
+  Hurt? hurt;
   bool muted = false;
 
   /// What stands large on the screen.
@@ -59,7 +72,8 @@ class Run extends ChangeNotifier {
 
   /// Stays here after the end, for the last screen.
   late final Doing doing;
-  PlanItem get item => doing.item;
+  PlanItem get item =>
+      hurt == null ? doing.item : doing.plan.items[hurt!.position - 1];
   int get counted => doing.counted(doing.index);
 
   void _begin() {
@@ -75,10 +89,11 @@ class Run extends ChangeNotifier {
 
   /// Opens the eyes, also again after the person allowed the camera.
   Future<void> look() async {
-    final turn = ++_turn;
-    _seeing = false;
     closed = null;
     paused = false;
+    if (between) return _goOn();
+    final turn = ++_turn;
+    _seeing = false;
     await _open?.close();
     if (turn != _turn || over) return;
     final e = _open = eyes(item);
@@ -90,6 +105,7 @@ class Run extends ChangeNotifier {
         await e.close();
       } else {
         _seeing = true;
+        _watchOver(turn);
       }
     } on EyesClosed catch (x) {
       if (turn == _turn) {
@@ -100,9 +116,31 @@ class Run extends ChangeNotifier {
     _changed();
   }
 
+  /// A camera can stop without a word, when another app takes it.
+  void _watchOver(int turn) {
+    _anyPicture = false;
+    _pictureAt = _watch.elapsedMilliseconds;
+    _guard?.cancel();
+    _guard = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (turn != _turn || over) return t.cancel();
+      final still = _watch.elapsedMilliseconds - _pictureAt;
+      if (still < (_anyPicture ? 3000 : 10000)) return;
+      t.cancel();
+      _turn++;
+      _seeing = false;
+      closed = WhyClosed.broken;
+      line = '';
+      unawaited(_open?.close());
+      _changed();
+    });
+  }
+
   /// The app went to the background: the camera must not stay on.
   Future<void> pause() async {
     if (over || paused) return;
+    // Everything is done, only the last page is missing.
+    if (between && doing.lastItem) return finish();
+    _next?.cancel();
     paused = true;
     _turn++;
     _seeing = false;
@@ -113,6 +151,8 @@ class Run extends ChangeNotifier {
   }
 
   void _see(int ms, Body? b) {
+    _pictureAt = _watch.elapsedMilliseconds;
+    _anyPicture = true;
     if (over || between) {
       body = b;
       return _changed();
@@ -120,8 +160,14 @@ class Run extends ChangeNotifier {
     final was = reading;
     reading = _counter.add(ms, b);
     if (reading.unseen is! Nobody && b != null) body = b;
+    _follow();
     if (reading.finished case final m?) {
       unawaited(desk.add(m));
+      _lastMove = Hurt(
+        doing.index + 1,
+        doing.moves[doing.index].length,
+        m.peak,
+      );
       last = m;
       ended++;
       line = moveWords(m, item);
@@ -149,6 +195,30 @@ class Run extends ChangeNotifier {
       line = '';
     }
     _changed();
+  }
+
+  /// Remembers the movement that is going on, also after the limb is let go or
+  /// the person has left the picture.
+  void _follow() {
+    final at = reading.unseen == null ? reading.opened : 0.0;
+    final now = _nowMove;
+    if (at >= item.exercise.rest) {
+      final far = max(at.round().clamp(0, 180), now?.degrees ?? 0);
+      _nowMove = Hurt(
+        doing.index + 1,
+        doing.moves[doing.index].length + 1,
+        far,
+      );
+    } else if (now != null && !(reading.unseen == null && reading.reached)) {
+      _nowMove = null;
+      if (_lastMove == null || _real(now)) _lastMove = now;
+    }
+  }
+
+  /// A twitch on the way to the phone is not what hurt.
+  bool _real(Hurt h) {
+    final e = item.exercise;
+    return h.degrees >= e.rest + (item.goal - e.rest) / 4;
   }
 
   String _wait = '';
@@ -188,14 +258,17 @@ class Run extends ChangeNotifier {
       line = 'Next: ${d.plan.items[d.index + 1].exercise.title}';
       _speak('$counted. $line');
     }
-    _next = Timer(const Duration(milliseconds: 2600), () {
-      if (d.lastItem) {
-        unawaited(finish());
-      } else {
-        desk.next();
-        _begin();
-      }
-    });
+    _next = Timer(const Duration(milliseconds: 2600), _goOn);
+  }
+
+  void _goOn() {
+    _next?.cancel();
+    if (doing.lastItem) {
+      unawaited(finish());
+    } else {
+      desk.next();
+      _begin();
+    }
   }
 
   void skip() {
@@ -209,15 +282,32 @@ class Run extends ChangeNotifier {
     _changed();
   }
 
-  /// Ends everything now. [hurt]: it hurts, at the place where the limb is.
-  Future<void> finish({bool hurt = false}) async {
+  Hurt _pain() {
+    final now = _nowMove, last = _lastMove;
+    hurts = true;
+    return hurt = now != null && (last == null || _real(now))
+        ? now
+        : last ?? Hurt(doing.index + 1, 0, 0);
+  }
+
+  /// "It hurts": at any time, also when everything is already done.
+  Future<void> itHurts() async {
+    if (hurts) return;
+    if (!over) return finish(pain: true);
+    final h = _pain();
+    _speak('Stop. Rest now');
+    _changed();
+    await desk.hurtAfter(doing, h);
+  }
+
+  /// Ends everything now.
+  Future<void> finish({bool pain = false}) async {
     if (over) return;
     over = true;
-    hurts = hurt;
     _next?.cancel();
-    final at = reading.opened.round();
-    final kept = desk.finish(hurtAt: hurt ? at : null);
-    if (hurt) _speak('Stop. Rest now');
+    _guard?.cancel();
+    final kept = desk.finish(hurt: pain ? _pain() : null);
+    if (pain) _speak('Stop. Rest now');
     _changed();
     _turn++;
     await _open?.close();
@@ -234,6 +324,7 @@ class Run extends ChangeNotifier {
     _gone = true;
     _turn++;
     _next?.cancel();
+    _guard?.cancel();
     unawaited(_open?.close());
     voice.stop();
     super.dispose();

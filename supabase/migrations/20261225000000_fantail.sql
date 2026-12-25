@@ -105,6 +105,9 @@ create table public.hurts (
   session   uuid primary key,
   position  int not null,
   foreign key (session, position) references public.session_items (session, position),
+  -- Which movement of that exercise, from 1. 0 is before the first one.
+  move      int not null check (move >= 0),
+  -- How far that movement went.
   degrees   int not null check (degrees between 0 and 180),
   place     text check (place in ('neck', 'shoulder', 'elbow', 'wrist', 'back', 'hip', 'knee', 'ankle')),
   seen_at   timestamptz
@@ -119,7 +122,8 @@ begin
   end if;
   -- The place of a pain, and that it was seen, are added once.
   if tg_op = 'UPDATE' and tg_table_name = 'hurts' then
-    if (new.session, new.position, new.degrees) = (old.session, old.position, old.degrees)
+    if (new.session, new.position, new.move, new.degrees)
+         = (old.session, old.position, old.move, old.degrees)
        and (old.place is null or new.place is not distinct from old.place)
        and (old.seen_at is null or new.seen_at is not distinct from old.seen_at) then
       return new;
@@ -211,7 +215,7 @@ language sql stable set search_path = '' as $$
             'repetitions', i.repetitions, 'goal', i.goal, 'moves', i.moves,
             'counted', i.counted, 'best', i.best) order by i.position)
           from public.session_items i where i.session = s.id),
-        'hurt', (select jsonb_build_object('position', h.position, 'degrees', h.degrees,
+        'hurt', (select jsonb_build_object('position', h.position, 'move', h.move, 'degrees', h.degrees,
             'place', h.place, 'seen', h.seen_at is not null)
           from public.hurts h where h.session = s.id))
         order by s.finished_at desc, s.id), '[]')
@@ -266,7 +270,9 @@ begin
   if p_id is null or char_length(btrim(coalesce(p_name, ''))) not between 1 and 60 then
     return app.no('bad');
   end if;
-  if app.has(p_id) then return '{}'; end if;
+  -- The answer got lost, and the name was corrected before the second try.
+  update public.patients set name = btrim(p_name) where id = p_id and physio = me;
+  if found then return '{}'; end if;
   if (select count(*) from public.patients where physio = me) >= 200 then
     return app.no('full');
   end if;
@@ -334,12 +340,19 @@ declare
 begin
   perform from public.patients where id = p_patient and physio = auth.uid() for update;
   if not found then return app.no('not_yours'); end if;
+  select array_agg(distinct d order by d) into days from unnest(p_weekdays) d;
   if exists (select from public.plans where id = p_id and patient = p_patient) then
-    return '{}';
+    -- Twice the same is fine. The same id with something else in it is not.
+    return case when exists (
+      select from public.plans l where l.id = p_id and l.weekdays = days
+         and l.note = btrim(coalesce(p_note, ''))
+         and p_items = (select jsonb_agg(jsonb_build_object('exercise', i.exercise, 'side', i.side,
+               'repetitions', i.repetitions, 'goal', i.goal) order by i.position)
+             from public.plan_items i where i.plan = l.id))
+      then '{}' else app.no('different') end;
   end if;
   select coalesce(max(version), 0) into last from public.plans where patient = p_patient;
   if last <> coalesce(p_base, -1) then return app.no('changed'); end if;
-  select array_agg(distinct d order by d) into days from unnest(p_weekdays) d;
   if jsonb_typeof(p_items) is distinct from 'array'
      or jsonb_array_length(p_items) not between 1 and 6 then
     return app.no('bad');
@@ -361,6 +374,18 @@ begin
     return app.no('bad');
   end;
   return '{}';
+end $$;
+
+-- Writes down one pain. A movement that was going on is not in the list yet.
+create function app.put_hurt(p_session uuid, h jsonb) returns void
+language plpgsql set search_path = '' as $$
+begin
+  insert into public.hurts (session, position, move, degrees)
+    select p_session, i.position, (h ->> 'move')::int, (h ->> 'degrees')::int
+      from public.session_items i
+     where i.session = p_session and i.position = (h ->> 'position')::int
+       and (h ->> 'move')::int <= jsonb_array_length(i.moves) + 1;
+  if not found then raise check_violation; end if;
 end $$;
 
 -- Takes one finished session. The id comes from the phone, so sending it
@@ -449,13 +474,32 @@ begin
             from jsonb_array_elements(p -> 'items' -> (i.position - 1)) m) c
        where i.plan = the_plan.id;
     if v_hurt then
-      insert into public.hurts (session, position, degrees)
-        values (v_id, (p -> 'hurt' ->> 'position')::int, (p -> 'hurt' ->> 'degrees')::int);
+      perform app.put_hurt(v_id, p -> 'hurt');
     end if;
   exception when integrity_constraint_violation or data_exception then
     return app.no('bad');
   end;
   return '{"kept": "new"}';
+end $$;
+
+-- It hurt after all, when the session was already finished. The session stays
+-- as it was, the pain is added once.
+create function public.say_hurt(p_session uuid, p_hurt jsonb) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform from public.sessions s join public.patients p on p.id = s.patient
+   where s.id = p_session and p.user_id = auth.uid() for update of s;
+  if not found then return app.no('not_yours'); end if;
+  if exists (select from public.hurts where session = p_session) then
+    return case when exists (
+      select from public.hurts h where h.session = p_session
+         and jsonb_build_object('position', h.position, 'move', h.move, 'degrees', h.degrees) = p_hurt)
+      then '{}' else app.no('different') end;
+  end if;
+  perform app.put_hurt(p_session, p_hurt);
+  return '{}';
+exception when integrity_constraint_violation or data_exception then
+  return app.no('bad');
 end $$;
 
 create function public.say_where(p_session uuid, p_place text) returns jsonb
@@ -519,6 +563,6 @@ grant execute on function
   public.who(), public.patient_file(uuid, date), public.patient_files(date),
   public.open_clinic(text, text, text), public.add_patient(uuid, text), public.new_code(uuid),
   public.use_code(text), public.send_plan(uuid, uuid, int, int[], text, jsonb),
-  public.finish_session(jsonb), public.say_where(uuid, text), public.saw_hurt(uuid),
+  public.finish_session(jsonb), public.say_hurt(uuid, jsonb), public.say_where(uuid, text), public.saw_hurt(uuid),
   public.forget_patient(uuid)
 to authenticated;

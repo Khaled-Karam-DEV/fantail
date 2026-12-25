@@ -1,3 +1,4 @@
+import '../app/outbox.dart';
 import '../app/weeks.dart';
 import '../data/models.dart';
 import '../data/wire.dart';
@@ -141,11 +142,28 @@ String hurtWords(Session s) {
   final h = s.hurt!;
   final item = s.items[h.position - 1].asked;
   final where = h.place == null ? '' : ', ${h.place!.name}';
-  final when = h.degrees < item.exercise.rest
-      ? 'before moving'
-      : 'at about ${five(h.degrees)}°';
+  final when = h.move == 0
+      ? 'before the first movement'
+      : 'movement ${h.move}, which went to about ${five(h.degrees)}°';
   return '${item.exercise.title}, ${item.sideText.toLowerCase()}, $when$where';
 }
+
+/// What the patient may believe about a session that has ended.
+String tripWords(Outbox box, String session, String who, {bool pain = false}) =>
+    switch (box.trip(session)) {
+      Trip.arrived => '$who can see it now.',
+      Trip.refused =>
+        'It could not be sent, and is still on this phone. Please tell $who '
+            'yourself.',
+      Trip.waiting when box.unsafe =>
+        '$who doesn’t have it yet, and this phone is too full to keep it. '
+            'Leave the app open until it is sent.',
+      Trip.waiting when pain =>
+        '$who doesn’t know yet. It is kept on this phone and goes out when '
+            'there is signal.',
+      Trip.waiting =>
+        'Kept on this phone. It goes to $who when there is signal.',
+    };
 
 const promise =
     'Fantail counts and shows movement. It does not diagnose or treat, and it '

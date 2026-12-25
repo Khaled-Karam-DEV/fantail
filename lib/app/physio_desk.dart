@@ -34,7 +34,7 @@ class PhysioDesk extends ChangeNotifier {
 
   PatientFile? file(String id) => files?.where((f) => f.id == id).firstOrNull;
 
-  /// New pain first, then who has been quiet longest, then by name.
+  /// New pain first, then by name.
   List<PatientFile> get sorted => [...?files]
     ..sort((a, b) {
       int rank(PatientFile f) => f.newHurts.isNotEmpty ? 0 : 1;

@@ -92,7 +92,7 @@ void main() {
     await tap(t, find.text('Rosa Lindqvist'));
     await picture(t, 'patient');
     await tap(t, find.text('Open the session'));
-    expect(find.textContaining('at about'), findsOneWidget);
+    expect(find.textContaining('went to about'), findsOneWidget);
     await picture(t, 'session');
     await tap(t, find.byTooltip('Back').last);
     await tap(t, find.text('Mark as seen'));
@@ -304,6 +304,71 @@ void main() {
     await until(t, find.text('That’s it'));
     // No flight: the number is there at once.
     expect(find.bySemanticsLabel('1 of 4'), findsOneWidget);
+  });
+
+  testWidgets('"It hurts" is there after the end, for one more word', (
+    t,
+  ) async {
+    await phone(t);
+    await openDemo(t);
+    await tap(t, find.text('Start'), 100);
+    await until(t, find.text('Side arm raise'));
+    await until(t, find.bySemanticsLabel('1 of 4'));
+    for (var i = 0; i < 3; i++) {
+      await tap(t, find.byTooltip('Skip this exercise'));
+    }
+    await pass(t);
+    expect(find.text('Ines can see it now.'), findsOneWidget);
+    await picture(t, 'finished-hurts');
+    await tap(t, find.text('It hurts'), 1500);
+    await picture(t, 'hurt-after');
+    await tap(t, find.text('Shoulder'));
+    await tap(t, find.text('See what Ines sees'), 1200);
+    expect(find.text('It hurt today, shoulder'), findsOneWidget);
+    await tap(t, find.text('Rosa Lindqvist'));
+    await tap(t, find.text('Open the session'));
+    expect(find.text('Said afterwards that it hurt'), findsOneWidget);
+    await picture(t, 'session-after');
+  });
+
+  testWidgets('the demo opens again after Rosa was deleted', (t) async {
+    await phone(t);
+    final store = MemoryStore();
+    await openDemo(t, store: store);
+    await tap(t, find.text('Ines, physio'));
+    await tap(t, find.text('Rosa Lindqvist'));
+    await tap(t, find.text('Delete this patient'));
+    await tap(t, find.text('Delete everything'), 1200);
+    await openDemo(t, store: store);
+    expect(find.text('Start'), findsOneWidget);
+  });
+
+  testWidgets('the back button belongs to the side in front', (t) async {
+    await phone(t);
+    await openDemo(t);
+    await tap(t, find.byTooltip('Your weeks'));
+    await tap(t, find.text('Ines, physio'));
+    await tap(t, find.text('Rosa Lindqvist'));
+    await t.binding.handlePopRoute();
+    await pass(t);
+    expect(find.text('Add a patient'), findsOneWidget);
+    await tap(t, find.text('Rosa, patient'));
+    expect(find.text('Your weeks'), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await pass(t);
+    expect(find.text('Start'), findsOneWidget);
+  });
+
+  testWidgets('side by side, back belongs to the side touched last', (t) async {
+    await phone(t, size: const Size(1280, 800));
+    await openDemo(t);
+    await tap(t, find.byTooltip('Your weeks'));
+    await tap(t, find.text('Rosa Lindqvist'));
+    expect(find.text('Change the plan'), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await pass(t);
+    expect(find.text('Change the plan'), findsNothing);
+    expect(find.text('Your weeks'), findsOneWidget);
   });
 
   testWidgets('the keyboard reaches both sides and the menu', (t) async {

@@ -32,7 +32,12 @@ class Reminder extends ChangeNotifier {
 
   /// On the web there is nothing that could ring.
   bool get possible => _bell != null;
-  List<DateTime> _planned = const [];
+
+  /// Null: nobody knows what the phone still has from before.
+  List<DateTime>? _planned;
+  Future<void>? _planning;
+  bool _again = false;
+  bool _closed = false;
 
   Future<void> open() async {
     final kept = await _store.read(_key);
@@ -55,7 +60,18 @@ class Reminder extends ChangeNotifier {
   }
 
   /// Again after each change: a new plan has other days, and today may be done.
-  Future<void> _plan() async {
+  /// One planning after the other, and the last one with what is true then.
+  Future<void> _plan() {
+    _again = true;
+    return _planning ??= () async {
+      while (_again && !_closed) {
+        _again = false;
+        await _planOnce();
+      }
+    }().whenComplete(() => _planning = null);
+  }
+
+  Future<void> _planOnce() async {
     final bell = _bell;
     if (bell == null) return;
     final file = _desk.file;
@@ -80,12 +96,13 @@ class Reminder extends ChangeNotifier {
       );
     } on Object {
       // Not planned, so the next change tries again.
-      _planned = const [];
+      _planned = null;
     }
   }
 
   @override
   void dispose() {
+    _closed = true;
     _desk.removeListener(_plan);
     super.dispose();
   }

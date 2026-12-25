@@ -110,6 +110,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         await _p.store.write('me', me.toJson());
         await _bePatient(cloud, me);
       case PhysioMe():
+        // The patient who had this phone before is not coming back by itself.
+        await _p.store.write('me', null);
         _physio = PhysioDesk(Clinic(cloud), me);
         // Or signing out would lead back to the door they came through.
         _ask = _Ask.nothing;
@@ -138,6 +140,14 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   Future<void> _startDemo() async {
     if (_busy) return;
     setState(() => _busy = true);
+    try {
+      await _openDemo();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _openDemo() async {
     final demo = await Demo.open(_demoStore);
     final patient = PatientDesk(
       demo.patientSide,
@@ -162,7 +172,6 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       _patient = patient;
       _physio = physio;
       _reminder = r;
-      _busy = false;
     });
   }
 
@@ -269,7 +278,12 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           onBack: back,
           onCode: (code) async {
             await cloud.beNobody();
-            await Clinic(cloud).useCode(code);
+            try {
+              await Clinic(cloud).useCode(code);
+            } on Refused {
+              // It may have worked the last time, and only the answer was lost.
+              if (await Clinic(cloud).whoAmI() is! PatientMe) rethrow;
+            }
             _patient?.dispose();
             _reminder?.dispose();
             _patient = null;
@@ -362,7 +376,11 @@ class _PageStackState extends State<PageStack> {
 
   @override
   Widget build(BuildContext context) => NavigatorPopHandler(
-    onPopWithResult: (_) => _nav.currentState?.maybePop(),
+    enabled: _InFront.of(context),
+    onPopWithResult: (_) {
+      // Every side hears the button, also one that does not want it.
+      if (_InFront.of(context)) unawaited(_nav.currentState?.maybePop());
+    },
     child: ClipRect(
       child: Navigator(
         key: _nav,
@@ -373,6 +391,18 @@ class _PageStackState extends State<PageStack> {
       ),
     ),
   );
+}
+
+/// Which side of the demo the phone's back button belongs to.
+class _InFront extends InheritedWidget {
+  const _InFront({required this.yes, required super.child});
+  final bool yes;
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_InFront>()?.yes ?? true;
+
+  @override
+  bool updateShouldNotify(_InFront o) => o.yes != yes;
 }
 
 class PatientSide extends StatelessWidget {
@@ -477,12 +507,15 @@ class _DemoFrameState extends State<DemoFrame> {
       final bar = !_busy || both;
       final patient = KeyedSubtree(
         key: _one,
-        child: widget.patient(
-          both ? null : () => setState(() => _physio = true),
-          (b) => setState(() => _busy = b),
+        child: _side(
+          false,
+          widget.patient(
+            both ? null : () => setState(() => _physio = true),
+            (b) => setState(() => _busy = b),
+          ),
         ),
       );
-      final physio = KeyedSubtree(key: _two, child: widget.physio);
+      final physio = KeyedSubtree(key: _two, child: _side(true, widget.physio));
       return Material(
         color: Look.straw,
         child: Column(
@@ -521,6 +554,14 @@ class _DemoFrameState extends State<DemoFrame> {
         ),
       );
     },
+  );
+
+  /// The side that was touched last is in front, also next to each other.
+  Widget _side(bool physio, Widget child) => Listener(
+    onPointerDown: (_) {
+      if (_physio != physio) setState(() => _physio = physio);
+    },
+    child: _InFront(yes: _physio == physio, child: child),
   );
 
   Widget _bar(bool both) => AnnotatedRegion(

@@ -1,15 +1,20 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:fantail/app/demo.dart';
 import 'package:fantail/app/doing.dart';
+import 'package:fantail/app/outbox.dart';
 import 'package:fantail/app/patient_desk.dart';
+import 'package:fantail/app/physio_desk.dart';
+import 'package:fantail/app/reminder.dart';
 import 'package:fantail/app/store.dart';
 import 'package:fantail/app/weeks.dart';
 import 'package:fantail/data/clinic.dart';
 import 'package:fantail/data/models.dart';
 import 'package:fantail/data/wire.dart';
 import 'package:fantail/motion/counter.dart';
+import 'package:fantail/ui/words.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'cases.dart' hide addPatient;
@@ -24,16 +29,54 @@ class Line implements Wire {
   final Wire wire;
   bool up = true;
   bool loseAnswers = false;
+
+  /// Only this gets through.
+  String? only;
   final asked = <String>[];
 
   @override
   Future<Object?> call(String name, Json args) async {
     asked.add(name);
-    if (!up) throw const NoAnswer();
+    if (!up || only != null && only != name) throw const NoAnswer();
     final a = await wire.call(name, args);
     if (loseAnswers) throw const NoAnswer();
     return a;
   }
+}
+
+/// A phone without room.
+class Full extends MemoryStore {
+  bool full = false;
+
+  /// Writing takes until this is done.
+  Completer<void>? slow;
+  @override
+  Future<void> writeText(String key, String? value) async {
+    await slow?.future;
+    if (full) throw StateError('no space left');
+    return super.writeText(key, value);
+  }
+}
+
+/// Like the real one: it clears first, and each reminder takes a moment.
+class SlowBell implements Bell {
+  final rings = <DateTime>[];
+  @override
+  Future<bool> allow() async => true;
+  @override
+  Future<void> ring(List<DateTime> times, String title, String text) async {
+    rings.clear();
+    for (final t in times) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      rings.add(t);
+    }
+  }
+}
+
+class _Noon extends DemoWorld {
+  _Noon(this.now);
+  @override
+  final DateTime now;
 }
 
 class _Raw implements Wire {
@@ -161,14 +204,14 @@ void main() {
     final d = await desk();
     line.up = false;
     await doAll(d);
-    await d.finish(hurtAt: 61);
+    await d.finish(hurt: const Hurt(1, 1, 61));
     await d.sayWhere(d.doing!.id, Place.knee);
     expect(await kept(), isEmpty);
     expect(d.outbox.sessionsWaiting, 1);
     final shown = d.file!.sessions.single;
     expect(shown.ending, Ending.hurt);
     expect(shown.hurt!.place, Place.knee);
-    expect(d.arrived(shown.id), isFalse);
+    expect(d.outbox.trip(shown.id), Trip.waiting);
     // Also after the app was closed.
     close(d);
     final later = await desk();
@@ -180,7 +223,7 @@ void main() {
     final s = (await kept()).single;
     expect(s.hurt!.place, Place.knee);
     expect(s.hurt!.degrees, 61);
-    expect(later.arrived(s.id), isTrue);
+    expect(later.outbox.trip(s.id), Trip.arrived);
     expect(later.file!.sessions, hasLength(1));
   });
 
@@ -244,7 +287,11 @@ void main() {
   test('ending twice, and pain after the end, change nothing', () async {
     final d = await desk();
     await doAll(d);
-    await Future.wait([d.finish(hurtAt: 30), d.finish(hurtAt: 90), d.finish()]);
+    await Future.wait([
+      d.finish(hurt: const Hurt(1, 1, 30)),
+      d.finish(hurt: const Hurt(1, 1, 90)),
+      d.finish(),
+    ]);
     await settle();
     expect((await kept()).single.hurt!.degrees, 30);
   });
@@ -255,7 +302,7 @@ void main() {
     await d.finish();
     expect(d.doing, isNull);
     d.start();
-    await d.finish(hurtAt: 0);
+    await d.finish(hurt: const Hurt(1, 1, 0));
     await settle();
     expect((await kept()).single.ending, Ending.hurt);
   });
@@ -289,6 +336,235 @@ void main() {
     expect(d.file, isNotNull);
   });
 
+  test('pain after the end is added, also without signal', () async {
+    final d = await desk();
+    line.up = false;
+    await doAll(d);
+    final over = d.doing!;
+    final ending = d.finish();
+    // Pressed before the phone has written the session down.
+    await d.hurtAfter(over, const Hurt(1, 2, 118));
+    await ending;
+    await d.sayWhere(over.id, Place.shoulder);
+    expect(d.file!.sessions.single.hurt!.place, Place.shoulder);
+    expect(d.outbox.trip(over.id), Trip.waiting);
+    await settle();
+    line.up = true;
+    await d.outbox.send();
+    await settle();
+    expect(d.outbox.trip(over.id), Trip.arrived);
+    final s = (await kept()).single;
+    expect(s.ending, Ending.done);
+    expect((s.hurt!.move, s.hurt!.degrees), (2, 118));
+    expect(s.hurt!.place, Place.shoulder);
+  });
+
+  test('pain when nothing was done is a session of its own', () async {
+    final d = await desk();
+    d.start();
+    final over = d.doing!;
+    await d.finish();
+    await d.hurtAfter(over, const Hurt(1, 0, 0));
+    await settle();
+    expect((await kept()).single.ending, Ending.hurt);
+  });
+
+  test('"can see it" is said only after the clinic’s yes', () async {
+    final d = await desk();
+    final said = <Trip>[];
+    d.addListener(() {
+      if (d.doing case final x? when x.over) said.add(d.outbox.trip(x.id));
+    });
+    line.up = false;
+    await doAll(d);
+    await d.finish();
+    expect(said, isNotEmpty);
+    expect(said.toSet(), {Trip.waiting});
+    line.up = true;
+    await d.outbox.send();
+    expect(d.outbox.trip(d.doing!.id), Trip.arrived);
+  });
+
+  test('a full phone still sends, and says what it can’t keep', () async {
+    final full = store = Full();
+    final d = await desk();
+    await doAll(d);
+    full.full = true;
+    line.up = false;
+    await d.finish(hurt: const Hurt(1, 1, 84));
+    final id = d.doing!.id;
+    expect(d.outbox.unsafe, isTrue);
+    expect(
+      tripWords(d.outbox, id, 'Ines', pain: true),
+      contains('too full to keep it'),
+    );
+    line.up = true;
+    await d.outbox.send();
+    await settle();
+    expect((await kept()).single.hurt!.degrees, 84);
+    expect(d.outbox.unsafe, isFalse);
+  });
+
+  test('nothing goes out before it is written down', () async {
+    final slow = store = Full();
+    final d = await desk();
+    await doAll(d);
+    slow.slow = Completer();
+    final ending = d.finish();
+    await d.outbox.send();
+    await settle();
+    expect(await kept(), isEmpty);
+    expect(d.outbox.trip(d.doing!.id), Trip.waiting);
+    expect(d.outbox.trip('nobody knows it'), Trip.waiting);
+    slow.slow!.complete();
+    await ending;
+    await settle();
+    expect(await kept(), hasLength(1));
+  });
+
+  test('a refused session is not called waiting', () async {
+    final d = await desk();
+    await doAll(d);
+    d.doing!.moves[0]
+      ..clear()
+      ..add(const Move(60, 2400, MoveKind.full)); // not true
+    await d.finish();
+    await settle();
+    expect(
+      tripWords(d.outbox, d.doing!.id, 'Ines'),
+      contains('could not be sent'),
+    );
+  });
+
+  test('after a new code the old phone sends what it kept', () async {
+    final d = await desk();
+    line.up = false;
+    await doAll(d);
+    await d.finish(hurt: const Hurt(1, 1, 84));
+    await w
+        .as('new', anonymous: true)
+        .useCode((await u.ines.newCode(u.id)).code);
+    line.up = true;
+    await d.outbox.send();
+    expect(d.outbox.refused.single.refused, Refusal.notYours);
+    close(d);
+    await u.rosa.useCode((await u.ines.newCode(u.id)).code);
+    await desk();
+    await settle();
+    expect((await kept()).single.hurt!.degrees, 84);
+  });
+
+  test('what has arrived stays on the screen without signal', () async {
+    final d = await desk();
+    await doAll(d);
+    line.only = 'finish_session';
+    await d.finish();
+    await settle();
+    expect(d.stale, isTrue);
+    expect(d.outbox.waiting, isEmpty);
+    expect(d.file!.sessions, hasLength(1));
+    // Also after the app was closed.
+    close(d);
+    final later = await desk();
+    expect(later.file!.sessions, hasLength(1));
+    line.only = null;
+    await later.refresh();
+    expect(later.file!.sessions, hasLength(1));
+  });
+
+  test('a piece that can’t be read does not hold up the others', () async {
+    final d = await desk();
+    line.up = false;
+    await doAll(d);
+    await d.finish();
+    close(d);
+    await store.write('file', {'id': 7});
+    await store.write('doing', {'plan': 'x'});
+    line.up = true;
+    await desk();
+    await settle();
+    expect(await kept(), hasLength(1));
+  });
+
+  group('reminders', () {
+    Future<(Reminder, SlowBell)> bell(PatientDesk d) async {
+      final b = SlowBell();
+      final r = Reminder(d, store, b);
+      addTearDown(r.dispose);
+      await r.open();
+      return (r, b);
+    }
+
+    test('switched off while they are being planned are off', () async {
+      final (r, b) = await bell(await desk());
+      final on = r.choose(1140);
+      await Future<void>.delayed(const Duration(milliseconds: 8));
+      await r.choose(null);
+      await on;
+      await settle();
+      expect(b.rings, isEmpty);
+    });
+
+    test('from before are cleared when there is none', () async {
+      final d = await desk();
+      final b = SlowBell()..rings.add(DateTime(2027));
+      final r = Reminder(d, store, b);
+      addTearDown(r.dispose);
+      await r.open();
+      expect(b.rings, isEmpty);
+    });
+
+    test('not today when today is done, and never on a replaced phone', () {
+      final noon = DateTime.now().copyWith(hour: 12);
+      return fakeAsync((a) {
+        store = MemoryStore();
+        late PatientDesk d;
+        late SlowBell b;
+        () async {
+          final world = _Noon(noon);
+          final all = await usual(world, weekdays: [1, 2, 3, 4, 5, 6, 7]);
+          line = Line(_Raw(world, 'rosa'));
+          d = PatientDesk(
+            Clinic(line),
+            store,
+            await all.rosa.whoAmI() as PatientMe,
+            clock: () => noon,
+          );
+          open.add(d);
+          await d.open();
+          final (r, slow) = await bell(d);
+          b = slow;
+          await r.choose(23 * 60);
+        }();
+        a.elapse(const Duration(seconds: 1));
+        bool today() => b.rings.any((t) => t.day == noon.day);
+        expect(today(), isTrue);
+        unawaited(doAll(d).then((_) => d.finish()));
+        a.elapse(const Duration(seconds: 1));
+        expect(b.rings, isNotEmpty);
+        expect(today(), isFalse);
+        d.out = true;
+        d.next();
+        a.elapse(const Duration(seconds: 1));
+        expect(b.rings, isEmpty);
+        close(d);
+      }, initialTime: noon);
+    });
+  });
+
+  test('new pain is on top of the physio’s list', () async {
+    final other = newId();
+    await u.ines.addPatient(other, 'Aaron');
+    final me = await u.ines.whoAmI() as PhysioMe;
+    final d = PhysioDesk(u.ines, me);
+    addTearDown(d.dispose);
+    await d.refresh();
+    expect(d.sorted.first.name, 'Aaron');
+    await u.rosa.finish(sent(u.plan, hurt: const Hurt(1, 1, 84).sent));
+    await d.refresh();
+    expect(d.sorted.first.id, u.id);
+  });
+
   group('weeks', () {
     final monday = DateTime.utc(2026, 12, 7);
     Plan plan(int v, DateTime day, List<int> days) => Plan(
@@ -313,7 +589,7 @@ void main() {
           Move(124, 2000, MoveKind.full),
         ]),
       ],
-      hurt: e == Ending.hurt ? const Hurt(1, 50) : null,
+      hurt: e == Ending.hurt ? const Hurt(1, 1, 50) : null,
     );
     final f = PatientFile(
       id: 'x',

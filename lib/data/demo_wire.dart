@@ -77,6 +77,7 @@ class DemoClinic {
         final called = _name(a['p_name']);
         if (_patients[id] case final old?) {
           if (old.physio != user) throw const Refused(Refusal.notYours);
+          old.name = called;
           return const <String, Object?>{};
         }
         if (_patients.values.where((p) => p.physio == user).length >= 200) {
@@ -103,6 +104,19 @@ class DemoClinic {
       case 'finish_session':
         return _finish(user, a['p']! as Json);
 
+      case 'say_hurt':
+        final (p, i) = _session(a['p_session'], (p) => p.user == user);
+        final said = a['p_hurt']! as Json;
+        if (p.sessions[i].hurt case final h?) {
+          if (jsonEncode(h.sent) != jsonEncode(said)) {
+            throw const Refused(Refusal.different);
+          }
+        } else {
+          p.sessions[i] = p.sessions[i].withHurt(
+            _hurt(said, p.sessions[i].items),
+          );
+        }
+
       case 'say_where':
         final (p, i) = _session(a['p_session'], (p) => p.user == user);
         final h = p.sessions[i].hurt;
@@ -114,15 +128,13 @@ class DemoClinic {
           throw const Refused(Refusal.different);
         }
         if (place == null) throw const Refused(Refusal.bad);
-        p.sessions[i] = p.sessions[i].withHurt(
-          Hurt(h.position, h.degrees, place: place, seen: h.seen),
-        );
+        p.sessions[i] = p.sessions[i].withHurt(h.at(place));
 
       case 'saw_hurt':
         final (p, i) = _session(a['p_session'], (p) => p.physio == user);
         if (p.sessions[i].hurt case final h?) {
           p.sessions[i] = p.sessions[i].withHurt(
-            Hurt(h.position, h.degrees, place: h.place, seen: true),
+            Hurt(h.position, h.move, h.degrees, place: h.place, seen: true),
           );
         }
 
@@ -141,6 +153,24 @@ class DemoClinic {
     final s = (v as String? ?? '').trim();
     if (s.isEmpty || s.runes.length > 60) throw const Refused(Refusal.bad);
     return s;
+  }
+
+  static Hurt _hurt(Json j, List<DoneItem> items) {
+    if (j
+        case {
+          'position': final int position,
+          'move': final int move,
+          'degrees': final int degrees,
+        }
+        when position >= 1 &&
+            position <= items.length &&
+            move >= 0 &&
+            move <= items[position - 1].moves.length + 1 &&
+            degrees >= 0 &&
+            degrees <= 180) {
+      return Hurt(position, move, degrees);
+    }
+    throw const Refused(Refusal.bad);
   }
 
   (_Patient, int) _session(Object? id, bool Function(_Patient) allowed) {
@@ -197,11 +227,15 @@ class DemoClinic {
   void _sendPlan(String user, Json a) {
     final p = _ofPhysio(user, a['p_patient']);
     final id = a['p_id']! as String;
-    if (p.plans.any((l) => l.id == id)) return;
-    if (p.plans.length != a['p_base']) throw const Refused(Refusal.changed);
     final days = {...(a['p_weekdays']! as List).cast<int>()}.toList()..sort();
     final note = (a['p_note']! as String).trim();
     final raw = a['p_items']! as List;
+    if (p.plans.where((l) => l.id == id).firstOrNull case final old?) {
+      final was = [old.weekdays, old.note, old.toJson()['items']];
+      if (jsonEncode(was) == jsonEncode([days, note, raw])) return;
+      throw const Refused(Refusal.different);
+    }
+    if (p.plans.length != a['p_base']) throw const Refused(Refusal.changed);
     if (days.isEmpty ||
         days.first < 1 ||
         days.last > 7 ||
@@ -272,10 +306,7 @@ class DemoClinic {
     }
     Hurt? hurt;
     if (j['hurt'] case final Map<Object?, Object?> h) {
-      final position = h['position']! as int, degrees = h['degrees']! as int;
-      if (position < 1 || position > items.length) throw bad;
-      if (degrees < 0 || degrees > 180) throw bad;
-      hurt = Hurt(position, degrees);
+      hurt = _hurt(h.cast(), items);
     }
     if (hurt == null && items.every((i) => i.moves.isEmpty)) throw bad;
 
@@ -395,7 +426,7 @@ class _Patient {
 
   final String id;
   final String physio;
-  final String name;
+  String name;
   String? user;
   final plans = <Plan>[];
   final sentAt = <String, DateTime>{};

@@ -40,9 +40,9 @@ class Demo {
   static Future<Demo> open(Store store, {DateTime Function()? clock}) async {
     final now = clock ?? DateTime.now;
 
-    late final DemoClinic clinic;
+    late DemoClinic clinic;
     Demo? demo;
-    clinic = DemoClinic(
+    void empty() => clinic = DemoClinic(
       clock: now,
       onChange: () {
         unawaited(
@@ -51,6 +51,7 @@ class Demo {
         demo?._changed();
       },
     );
+    empty();
     final kept = await store.read(_key);
     var fresh = true;
     if (kept case {
@@ -59,12 +60,14 @@ class Demo {
     } when day == dayText(now())) {
       try {
         clinic.load(j.cast());
-        fresh = false;
+        // Without the patient there is no demo: the visitor deleted them.
+        fresh = await Clinic(clinic.as(patient)).whoAmI() is! PatientMe;
       } on Object {
         // An older version of the demo. Start again.
       }
     }
     if (fresh) {
+      empty();
       await clear(store);
       await seed(clinic, now);
     }
@@ -243,7 +246,9 @@ Future<void> seed(DemoClinic clinic, DateTime Function() now) async {
       'started': start.toUtc().toIso8601String(),
       'finished': end.toUtc().toIso8601String(),
       'items': done,
-      'hurt': hurtAt == null ? null : {'position': stopAt, 'degrees': hurtAt},
+      'hurt': hurtAt == null
+          ? null
+          : Hurt(stopAt!, done[stopAt - 1].length + 1, hurtAt).sent,
     });
     if (place != null) await who.sayWhere(id, place);
   }

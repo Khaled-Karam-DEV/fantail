@@ -73,6 +73,10 @@ class Clinic {
   /// every time, because the clinic compares it.
   Future<void> finish(Json session) => _ask('finish_session', {'p': session});
 
+  /// It hurt after all, when the session was already finished.
+  Future<void> sayHurt(String session, Hurt hurt) =>
+      _ask('say_hurt', {'p_session': session, 'p_hurt': hurt.sent});
+
   Future<void> sayWhere(String session, Place place) =>
       _ask('say_where', {'p_session': session, 'p_place': place.name});
 

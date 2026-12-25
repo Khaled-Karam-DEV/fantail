@@ -50,8 +50,17 @@ class PhoneBell implements Bell {
     }
   }
 
+  Future<void> _last = Future.value();
+
+  /// One after the other: the demo's last word may still be on its way.
   @override
-  Future<void> ring(List<DateTime> times, String title, String text) async {
+  Future<void> ring(List<DateTime> times, String title, String text) {
+    final done = _last.then((_) => _ring(times, title, text));
+    _last = done.catchError((Object _) {});
+    return done;
+  }
+
+  Future<void> _ring(List<DateTime> times, String title, String text) async {
     await _ready;
     await _plugin.cancelAll();
     for (final (i, t) in times.indexed) {

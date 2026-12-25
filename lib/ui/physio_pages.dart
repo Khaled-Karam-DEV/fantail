@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
@@ -16,7 +17,7 @@ import 'patient_pages.dart';
 import 'words.dart';
 
 const _noSignal =
-    'No answer. Nothing was changed for sure, so look and try '
+    'No answer. We don’t know if it arrived, so look and try '
     'again';
 
 /// Opens [page] on top of this one.
@@ -251,14 +252,15 @@ class _PatientPageState extends State<PatientPage> {
                     ),
                     Text(
                       switch (s.ending) {
+                        Ending.done when s.hurt != null => 'All done, it hurt',
+                        Ending.left when s.hurt != null =>
+                          'Partly done, it hurt',
                         Ending.done => 'All done',
                         Ending.left => 'Partly done',
                         Ending.hurt => 'It hurt',
                       },
                       style: Look.body.copyWith(
-                        color: s.ending == Ending.hurt
-                            ? Look.red
-                            : Look.inkSoft,
+                        color: s.hurt != null ? Look.red : Look.inkSoft,
                       ),
                     ),
                   ],
@@ -370,7 +372,9 @@ class SessionPage extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Stopped because it hurt',
+                  s.ending == Ending.hurt
+                      ? 'Stopped because it hurt'
+                      : 'Said afterwards that it hurt',
                   style: Look.head.copyWith(color: Look.red),
                 ),
                 const SizedBox(height: 4),
@@ -391,7 +395,7 @@ class SessionPage extends StatelessWidget {
           if (d.moves.isEmpty && h?.position != i + 1)
             const Text('Not started', style: Look.body)
           else
-            MoveFans(d, hurtAt: h?.position == i + 1 ? h!.degrees : null),
+            MoveFans(d, hurt: h?.position == i + 1 ? h : null),
           const SizedBox(height: 24),
         ],
         const Text(
@@ -422,8 +426,9 @@ class _PlanPageState extends State<PlanPage> {
   late List<PlanItem> _items;
   final _note = TextEditingController();
 
-  /// Made once, so pressing twice is one plan.
+  /// Pressing twice is one plan. With something else in it, it is another.
   String _id = newId();
+  String _sent = '';
   String? _problem;
   bool _busy = false;
 
@@ -458,6 +463,13 @@ class _PlanPageState extends State<PlanPage> {
       _busy = true;
       _problem = null;
     });
+    final now = jsonEncode([
+      _days.toList()..sort(),
+      _note.text.trim(),
+      for (final i in _items) i.toJson(),
+    ]);
+    if (_sent.isNotEmpty && now != _sent) _id = newId();
+    _sent = now;
     try {
       await widget.desk.change(
         (c) => c.sendPlan(
@@ -474,18 +486,29 @@ class _PlanPageState extends State<PlanPage> {
     } on Refused catch (e) {
       if (e.why == Refusal.changed) {
         final now = widget.desk.file(_file.id);
-        if (now != null) {
+        if (now != null && !widget.desk.failed) {
           _file = now;
           _fill();
+          _id = newId();
+          _sent = '';
+          _problem =
+              'This plan was changed meanwhile, maybe by your last try. This '
+              'is how it is now, your changes were not sent';
+        } else {
+          _problem =
+              'This plan was changed meanwhile, and there is no answer now. '
+              'Your changes were not sent';
         }
-        _id = newId();
-        _problem =
-            'Someone changed this plan meanwhile. This is the new one, your '
-            'changes were not sent';
       } else {
         _problem = refusalWords(e.why);
       }
     } on NoAnswer {
+      final all = widget.desk.failed ? null : widget.desk.file(_file.id)?.plans;
+      if (mounted && (all?.any((p) => p.id == _id) ?? false)) {
+        // Only the answer was lost.
+        Navigator.of(context).pop();
+        return;
+      }
       _problem = 'No answer. Press send again: it can’t arrive twice';
     }
     if (mounted) setState(() => _busy = false);

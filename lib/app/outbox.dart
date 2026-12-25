@@ -10,13 +10,22 @@ class Letter {
   Letter.session(Json session, this.plan)
     : session = session['id']! as String,
       body = session,
+      hurt = null,
       place = null;
-  Letter.place(this.session, Place this.place) : body = null, plan = null;
+  Letter.hurt(this.session, Hurt this.hurt)
+    : body = null,
+      plan = null,
+      place = null;
+  Letter.place(this.session, Place this.place)
+    : body = null,
+      plan = null,
+      hurt = null;
 
   Letter.read(Json j)
     : session = j['session']! as String,
       body = (j['body'] as Map?)?.cast(),
       plan = j['plan'] == null ? null : Plan.read((j['plan']! as Map).cast()),
+      hurt = j['hurt'] == null ? null : Hurt.read((j['hurt']! as Map).cast()),
       place = j['place'] == null
           ? null
           : Place.values.byName(j['place']! as String),
@@ -26,12 +35,24 @@ class Letter {
 
   final String session;
 
-  /// The finished session itself, or null when only the [place] is new.
+  /// The finished session itself, or null when only a pain or its place is new.
   final Json? body;
 
   /// The plan it was done with, to show it before it has arrived.
   final Plan? plan;
+
+  /// Said after the session was finished.
+  final Hurt? hurt;
   final Place? place;
+
+  /// Not written down yet, so it must not go out.
+  bool _fresh = false;
+
+  bool _sameAs(Letter o) =>
+      o.session == session &&
+      (o.body == null) == (body == null) &&
+      (o.hurt == null) == (hurt == null) &&
+      (o.place == null) == (place == null);
 
   /// The clinic said no. It stays on this phone and is not sent again.
   Refusal? refused;
@@ -40,24 +61,34 @@ class Letter {
     'session': session,
     'body': body,
     'plan': plan?.toJson(),
+    'hurt': hurt?.toJson(),
     'place': place?.name,
     'refused': refused?.code,
   };
 }
 
+/// How far a session has come.
+enum Trip { waiting, arrived, refused }
+
 /// Sends finished sessions, oldest first. A letter leaves only when the clinic
 /// has it. No answer means: again later, with exactly the same content.
 class Outbox {
-  Outbox(this._clinic, this._store, {this.onChange});
+  Outbox(this._clinic, this._store, {this.onChange, this.onArrived});
 
   final Clinic _clinic;
   final Store _store;
   final void Function()? onChange;
+  final void Function(Letter l)? onArrived;
 
   static const every = Duration(seconds: 30);
   static const _key = 'outbox';
 
   final _letters = <Letter>[];
+  final _arrived = <String>{};
+
+  /// Writing failed, for example on a full phone: what waits is only in the
+  /// memory, and gone when the app is closed.
+  bool unsafe = false;
   Timer? _again;
   Future<void>? _sending;
   bool _closed = false;
@@ -73,8 +104,17 @@ class Outbox {
   ];
   int get sessionsWaiting => waiting.where((l) => l.body != null).length;
 
-  Letter? sessionLetter(String id) =>
-      _letters.where((l) => l.body != null && l.session == id).firstOrNull;
+  /// Whether the clinic has this session and its pain. Only its yes counts.
+  Trip trip(String id) {
+    final own = _letters.where((l) => l.session == id && l.place == null);
+    if (own.any((l) => l.refused != null)) return Trip.refused;
+    return own.isEmpty && _arrived.contains(id) ? Trip.arrived : Trip.waiting;
+  }
+
+  Hurt? hurtOf(String id) => _letters
+      .where((l) => l.hurt != null && l.session == id)
+      .firstOrNull
+      ?.hurt;
   Place? placeOf(String id) => _letters
       .where((l) => l.place != null && l.session == id)
       .firstOrNull
@@ -82,20 +122,29 @@ class Outbox {
 
   Future<void> open() async {
     final json = await _store.read(_key);
-    if (json is List) _letters.insertAll(0, listOf(json, Letter.read));
+    if (json is! List) return;
+    _letters.insertAll(0, listOf(json, Letter.read));
+    for (final l in _letters) {
+      // Another phone had taken over. This one may have a new code by now.
+      if (l.refused == Refusal.notYours) l.refused = null;
+    }
   }
 
   /// Returns when it is safely written on this phone, not when it is sent.
-  Future<void> add(Letter l) async {
-    final twice = _letters.any(
-      (o) =>
-          o.session == l.session &&
-          (l.body != null ? o.body != null : o.place != null),
-    );
-    if (!twice) _letters.add(l);
-    await _save();
+  /// It is in the queue at once, and goes out after [first] is done.
+  Future<void> add(Letter l, {Future<void> Function()? first}) async {
+    if (!_letters.any(l._sameAs)) _letters.add(l.._fresh = true);
     onChange?.call();
-    unawaited(send());
+    try {
+      await first?.call();
+    } on Object {
+      // The queue is written next, and says if that fails too.
+    }
+    await _save();
+    l._fresh = false;
+    onChange?.call();
+    // The one on its way may have stopped before this letter was ready.
+    unawaited(_sending?.then((_) => send()) ?? send());
   }
 
   /// Safe to call at any time and as often as you like.
@@ -108,12 +157,17 @@ class Outbox {
   Future<void> _run() async {
     while (!_closed && waiting.isNotEmpty) {
       final l = waiting.first;
+      if (l._fresh) return;
       try {
         if (l.body case final body?) {
           await _clinic.finish(body);
+          _arrived.add(l.session);
+        } else if (l.hurt case final hurt?) {
+          await _clinic.sayHurt(l.session, hurt);
         } else {
           await _clinic.sayWhere(l.session, l.place!);
         }
+        onArrived?.call(l);
         _letters.remove(l);
       } on Refused catch (e) {
         l.refused = e.why;
@@ -125,8 +179,14 @@ class Outbox {
     }
   }
 
-  Future<void> _save() =>
-      _store.write(_key, [for (final l in _letters) l.toJson()]);
+  Future<void> _save() async {
+    try {
+      await _store.write(_key, [for (final l in _letters) l.toJson()]);
+      unsafe = false;
+    } on Object {
+      unsafe = _letters.isNotEmpty;
+    }
+  }
 
   void close() {
     _closed = true;
