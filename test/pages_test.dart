@@ -4,6 +4,7 @@ import 'package:fantail/app/voice.dart';
 import 'package:fantail/main.dart';
 import 'package:fantail/ui/shell.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'kit.dart';
@@ -303,5 +304,24 @@ void main() {
     await until(t, find.text('That’s it'));
     // No flight: the number is there at once.
     expect(find.bySemanticsLabel('1 of 4'), findsOneWidget);
+  });
+
+  testWidgets('the keyboard reaches both sides and the menu', (t) async {
+    await phone(t);
+    await openDemo(t);
+    final seen = <String>{};
+    for (var i = 0; i < 12; i++) {
+      await t.sendKeyEvent(LogicalKeyboardKey.tab);
+      await pass(t, 100);
+      final at = primaryFocus!.context!;
+      for (final name in ['Start', 'Ines, physio', 'Rosa, patient']) {
+        final f = find.descendant(
+          of: find.byElementPredicate((e) => e == at),
+          matching: find.text(name),
+        );
+        if (f.evaluate().isNotEmpty) seen.add(name);
+      }
+    }
+    expect(seen, {'Start', 'Ines, physio', 'Rosa, patient'});
   });
 }

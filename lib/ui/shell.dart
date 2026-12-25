@@ -366,6 +366,8 @@ class _PageStackState extends State<PageStack> {
     child: ClipRect(
       child: Navigator(
         key: _nav,
+        // From the last button on to what is around these pages.
+        routeTraversalEdgeBehavior: TraversalEdgeBehavior.parentScope,
         pages: [MaterialPage<void>(child: widget.child)],
         onDidRemovePage: (_) {},
       ),
@@ -503,8 +505,14 @@ class _DemoFrameState extends State<DemoFrame> {
                         index: _physio ? 1 : 0,
                         sizing: StackFit.expand,
                         children: [
-                          HeroMode(enabled: !_physio, child: patient),
-                          HeroMode(enabled: _physio, child: physio),
+                          ExcludeFocus(
+                            excluding: _physio,
+                            child: HeroMode(enabled: !_physio, child: patient),
+                          ),
+                          ExcludeFocus(
+                            excluding: !_physio,
+                            child: HeroMode(enabled: _physio, child: physio),
+                          ),
                         ],
                       ),
               ),
@@ -520,7 +528,7 @@ class _DemoFrameState extends State<DemoFrame> {
       statusBarColor: Colors.transparent,
       statusBarIconBrightness: Brightness.light,
     ),
-    child: Container(
+    child: Material(
       color: Look.ink,
       child: SafeArea(
         bottom: false,
@@ -539,6 +547,7 @@ class _DemoFrameState extends State<DemoFrame> {
                 ],
                 IconButton(
                   tooltip: 'About this demo',
+                  focusColor: const Color(0x55FFF7EA),
                   icon: const Icon(Icons.more_vert, color: Look.paper),
                   constraints: const BoxConstraints.tightFor(
                     width: 56,
@@ -566,7 +575,7 @@ class _DemoFrameState extends State<DemoFrame> {
       selected: on,
       child: InkWell(
         onTap: () => setState(() => _physio = physio),
-        focusColor: const Color(0x33FFF7EA),
+        focusColor: const Color(0x55FFF7EA),
         child: Container(
           alignment: Alignment.center,
           decoration: BoxDecoration(
