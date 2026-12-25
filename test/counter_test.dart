@@ -558,7 +558,12 @@ void main() {
 
     test('a helper who waits and then moves is not the patient', () {
       for (final away in [.15, .24, .4]) {
-        for (final wait in [500, 1500]) {
+        for (final (wait, lost) in [
+          (500, 0),
+          (1500, 0),
+          (1500, 66),
+          (1500, 400),
+        ]) {
           final c = Counter(Exercise.arm, Side.right, 120);
           final helper = Performer(Exercise.arm, Side.right, 120);
           var told = false, after = 0;
@@ -573,12 +578,15 @@ void main() {
                     Side.right,
                     ms < 9000 ? 6 : 62 - 62 * cos((ms - 9000) / 1500 * pi),
                   );
+            final gone = ms > 3300 && ms <= 3300 + lost;
             final r = c.add(
               ms,
-              Body(ms, [
-                for (final s in b.spots)
-                  Spot(s.x + (here ? away : 0), s.y, s.sure),
-              ], wide: 1.6),
+              gone
+                  ? null
+                  : Body(ms, [
+                      for (final s in b.spots)
+                        Spot(s.x + (here ? away : 0), s.y, s.sure),
+                    ], wide: 1.6),
             );
             told |= r.unseen is SomebodyElse;
             if (ms < 9000) expect(r.finished, isNull, reason: '$away, $ms');
@@ -602,6 +610,84 @@ void main() {
           ], wide: 1.6),
         );
         if (ms > 700) expect(r.unseen, isNull, reason: '$ms');
+      }
+    });
+
+    test('going to the phone and back is still the same person', () {
+      final c = Counter(Exercise.arm, Side.right, 120);
+      var got = 0;
+      for (var ms = 0; ms < 14000; ms += 66) {
+        // Two seconds there, one second close up, two seconds back and aside.
+        final t = ms / 1000;
+        final near = t < 1 || t > 6
+            ? 0.0
+            : t < 3
+            ? (t - 1) / 2
+            : t < 4
+            ? 1.0
+            : (6 - t) / 2;
+        final aside = ((t - 4) / 2).clamp(0, 1) * .2;
+        final up = t < 7 ? 6.0 : 62 - 62 * cos((t - 7) * 2 * pi / 2.2);
+        final b = pose(ms, Exercise.arm, Side.right, up, zoom: 1 + near * .9);
+        final r = c.add(
+          ms,
+          Body(ms, [
+            for (final s in b.spots) Spot(s.x + aside, s.y, .9),
+          ], wide: 1.6),
+        );
+        expect(r.unseen, isNot(isA<SomebodyElse>()), reason: '$ms');
+        if (r.finished?.counted ?? false) got++;
+      }
+      expect(got, 3);
+    });
+
+    test('a late picture now and then loses nothing', () {
+      for (final (name, every) in <(String, int Function(Random))>[
+        ('one of 300 ms in 15', (d) => d.nextInt(15) == 0 ? 300 : 66),
+        ('one of 700 ms in 60', (d) => d.nextInt(60) == 0 ? 700 : 66),
+      ]) {
+        var slow = false;
+        final m = smooth(
+          Exercise.arm,
+          120,
+          126,
+          seconds: 3,
+          every: every,
+          n: 40,
+          look: (r) => slow |= r.unseen is TooSlow,
+        );
+        expect(slow, isFalse, reason: name);
+        expect(full(m), greaterThanOrEqualTo(37), reason: name);
+      }
+    });
+
+    test('a burst of wrong pictures is judged by its length, not their '
+        'number', () {
+      for (final e in Exercise.values) {
+        final goal = e.goals.usual, half = goal * .57, far = goal * 1.25;
+        for (final every in [16, 33]) {
+          for (final burst in [50, 100]) {
+            for (var from = 1200; from < 3400; from += 70) {
+              final m = follow(
+                e,
+                goal,
+                [(0, 2), (1.2, 2), (2.2, half), (3.4, 2), (5, 2)],
+                every: every,
+                body: (ms, d) => pose(
+                  ms,
+                  e,
+                  Side.right,
+                  ms >= from && ms < from + burst ? far : d,
+                ),
+              );
+              expect(
+                full(m),
+                0,
+                reason: '${e.name}, $burst ms at $from, every $every',
+              );
+            }
+          }
+        }
       }
     });
 
