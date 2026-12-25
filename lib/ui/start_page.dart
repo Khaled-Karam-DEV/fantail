@@ -109,6 +109,7 @@ class _StartPageState extends State<StartPage>
         const SizedBox(height: 8),
         Text(note, style: Look.small),
       ],
+      const Align(alignment: Alignment.centerLeft, child: LicencesLink()),
     ],
   );
 

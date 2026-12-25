@@ -43,9 +43,10 @@ class Line implements Wire {
     if (!up || only != null && only != name) throw const NoAnswer();
     final a = await wire.call(name, args);
     if (loseAnswers) throw const NoAnswer();
-    if (late case final l? when name == 'patient_file') {
+    if (late case final l? when name.startsWith('patient_file')) {
       late = null;
       await l.future;
+      if (!up) throw const NoAnswer();
     }
     return a;
   }
@@ -55,12 +56,16 @@ class Line implements Wire {
 class Full extends MemoryStore {
   bool full = false;
 
+  /// Full, but this one piece is large enough to make room.
+  String? inTheWay;
+
   /// Writing takes until this is done.
   Completer<void>? slow;
   @override
   Future<void> writeText(String key, String? value) async {
     await slow?.future;
     // Throwing something away always works.
+    if (value == null && key == inTheWay) full = false;
     if (full && value != null) throw StateError('no space left');
     return super.writeText(key, value);
   }
@@ -69,11 +74,18 @@ class Full extends MemoryStore {
 /// Like the real one: it clears first, and each reminder takes a moment.
 class SlowBell implements Bell {
   final rings = <DateTime>[];
+
+  /// The phone says no this once.
+  bool fails = false;
   @override
   Future<bool> allow() async => true;
   @override
   Future<void> ring(List<DateTime> times, String title, String text) async {
     rings.clear();
+    if (fails) {
+      fails = false;
+      throw StateError('no');
+    }
     for (final t in times) {
       await Future<void>.delayed(const Duration(milliseconds: 5));
       rings.add(t);
@@ -94,6 +106,36 @@ class _Raw implements Wire {
   @override
   Future<Object?> call(String name, Json args) =>
       world.clinic.as(who, anonymous: true).call(name, args);
+}
+
+/// Says no, but late.
+class _Gone implements Wire {
+  _Gone(this.wire);
+  final Wire wire;
+  final say = Completer<void>();
+  bool _said = false;
+
+  /// Only the first time.
+  @override
+  Future<Object?> call(String name, Json args) async {
+    if (_said) return wire.call(name, args);
+    _said = true;
+    await say.future;
+    throw const Refused(Refusal.notYours);
+  }
+}
+
+/// Changes the physio's list on its way.
+class _Changed implements Wire {
+  _Changed(this.wire);
+  final Wire wire;
+  late void Function(List<Object?> files) change;
+  @override
+  Future<Object?> call(String name, Json args) async {
+    final a = await wire.call(name, args);
+    if (name == 'patient_files') change(a! as List);
+    return a;
+  }
 }
 
 void main() {
@@ -338,6 +380,154 @@ void main() {
     expect(d.out, isTrue);
   });
 
+  test('of a closed file only what was never sent stays here', () async {
+    var d = await desk();
+    expect(store.data['file'], isNotNull);
+    await u.ines.forgetPatient(u.id);
+    await d.refresh();
+    expect(d.out, isTrue);
+    expect(d.file, isNull);
+    expect(store.data['file'], isNull);
+    close(d);
+
+    u = await usual(w = DemoWorld());
+    line = Line(_Raw(w, 'rosa'));
+    d = await desk();
+    line.up = false;
+    await doAll(d);
+    await d.finish();
+    await u.ines.forgetPatient(u.id);
+    line.up = true;
+    await d.outbox.send();
+    await d.refresh();
+    expect(d.out, isTrue);
+    expect(store.data['outbox'], contains(d.doing!.id));
+    // One refused letter does not keep the rest of the file here.
+    expect(d.outbox.refused, isNotEmpty);
+    expect(d.file, isNull);
+    expect(store.data['file'], isNull);
+  });
+
+  test('a late no to a closed desk leaves the copy of the new one', () async {
+    final d = await desk();
+    final gone = _Gone(line);
+    final old = PatientDesk(
+      Clinic(gone),
+      store,
+      await u.rosa.whoAmI() as PatientMe,
+    );
+    final asked = old.refresh();
+    old.dispose();
+    gone.say.complete();
+    await asked;
+    expect(d.file, isNotNull);
+    expect(store.data['file'], isNotNull);
+  });
+
+  test('of two answers the one to the newer question counts', () async {
+    final me = await u.rosa.whoAmI() as PatientMe;
+    final gone = _Gone(line);
+    final d = PatientDesk(Clinic(gone), store, me);
+    open.add(d);
+    final old = d.refresh();
+    await d.refresh();
+    gone.say.complete();
+    await old;
+    expect((d.out, d.file == null), (false, false));
+
+    // And the other way round: a late copy does not open a closed file again.
+    final wait = line.late = Completer();
+    final late = d.refresh();
+    await settle();
+    await u.ines.forgetPatient(u.id);
+    await d.refresh();
+    wait.complete();
+    await late;
+    expect((d.out, d.file == null), (true, true));
+  });
+
+  test('a session that got there without its pain gets the pain', () async {
+    final d = await desk();
+    line.up = false;
+    await doAll(d);
+    await d.finish(hurt: const Hurt(1, 2, 84));
+    // The same session from an earlier try, before the pain was said.
+    await u.rosa.finish({...d.doing!.sent!, 'hurt': null});
+    line.up = true;
+    await d.outbox.send();
+    await settle();
+    expect(d.outbox.refused, isEmpty);
+    expect(d.outbox.trip(d.doing!.id), Trip.arrived);
+    expect((await u.ines.file(u.id)).newHurts.single.id, d.doing!.id);
+  });
+
+  test('pain said after a session that waits goes out with it', () async {
+    for (var i = 0; i < 30; i++) {
+      await u.rosa.finish(sent(u.plan));
+    }
+    final d = await desk();
+    await doAll(d);
+    await d.finish();
+    await d.outbox.send();
+    expect(d.outbox.trip(d.doing!.id), Trip.waiting);
+    await d.hurtAfter(d.doing!, const Hurt(1, 2, 84));
+    await d.sayWhere(d.doing!.id, Place.shoulder);
+    await d.outbox.send();
+    await settle();
+    expect(d.outbox.waiting, isEmpty);
+    expect(d.outbox.refused, isEmpty);
+    final got = (await u.ines.file(u.id)).newHurts.single;
+    expect((got.id, got.hurt!.place), (d.doing!.id, Place.shoulder));
+  });
+
+  test('a plan this version can’t read is not replaced by an old one', () {
+    final j = u.rosa;
+    return j.file(u.id).then((f) {
+      final json = f.toJson();
+      final odd = PatientFile.read({
+        ...json,
+        'plans': [
+          ...json['plans']! as List<Object?>,
+          {'id': 'x', 'kind': 'new'},
+        ],
+      });
+      expect((odd.planOdd, odd.odd), (true, 1));
+      // The copy on the phone remembers it without signal.
+      expect(PatientFile.read(odd.toJson()).planOdd, isTrue);
+      expect(PatientFile.read(json).planOdd, isFalse);
+    });
+  });
+
+  test('more than 300 movements of one exercise are not written', () async {
+    final d = await desk();
+    d.start();
+    for (var i = 0; i < 301; i++) {
+      await d.add(const Move(60, 1200, MoveKind.short));
+    }
+    await d.finish();
+    expect((await kept()).single.items.first.moves, hasLength(300));
+  });
+
+  test('what the clinic takes later waits, and pain goes past it', () async {
+    for (var i = 0; i < 30; i++) {
+      await u.rosa.finish(sent(u.plan));
+    }
+    final d = await desk();
+    await doAll(d);
+    await d.finish();
+    await d.outbox.send();
+    expect(d.outbox.trip(d.doing!.id), Trip.waiting);
+    await doAll(d);
+    await d.finish(hurt: const Hurt(1, 1, 84));
+    await d.outbox.send();
+    expect(d.outbox.sessionsWaiting, 1);
+    expect((await u.ines.file(u.id)).newHurts, hasLength(1));
+    await w.later(const Duration(hours: 25));
+    await d.outbox.send();
+    expect(d.outbox.waiting, isEmpty);
+    expect(await kept(), hasLength(32));
+  });
+
   test('broken pieces on the device are an empty start, not a crash', () async {
     store.data['file'] = '{nonsense';
     final d = await desk();
@@ -453,6 +643,57 @@ void main() {
     await d.add(good);
     await settle();
     expect(await store.read('doing'), isNotNull);
+  });
+
+  test('a full phone makes room for pain', () async {
+    final full = store = Full();
+    final d = await desk();
+    await doAll(d);
+    full
+      ..full = true
+      ..inTheWay = 'file';
+    line.up = false;
+    await d.finish(hurt: const Hurt(1, 1, 84));
+    expect(d.outbox.unsafe, isFalse);
+    close(d);
+    line.up = true;
+    await desk();
+    await settle();
+    expect((await kept()).single.hurt!.degrees, 84);
+  });
+
+  test('a new session after a full phone', () async {
+    final full = store = Full();
+    final d = await desk();
+    await doAll(d);
+    full.full = true;
+    line.up = false;
+    await d.finish();
+    final first = d.doing!.id;
+    // The phone has room again.
+    full.full = false;
+    d.start();
+    await settle();
+    expect('${await store.read('outbox')}', contains(first));
+    // The old one arrives while the new one is going on.
+    await d.add(good);
+    line.up = true;
+    await d.outbox.send();
+    await settle();
+    expect(await kept(), hasLength(1));
+    expect((await store.read('doing') as Map)['id'], d.doing!.id);
+  });
+
+  test('silence after a newer answer means nothing', () async {
+    final d = await desk();
+    final slow = line.late = Completer();
+    final old = d.refresh();
+    await settle();
+    await d.refresh();
+    line.up = false;
+    slow.complete();
+    await old;
+    expect(d.stale, isFalse);
   });
 
   test('a letter that can’t be read does not hide the others', () async {
@@ -615,6 +856,23 @@ void main() {
       expect(b.rings, isEmpty);
     });
 
+    test('that could not be planned are tried again', () async {
+      final d = await desk();
+      final bell = SlowBell();
+      final r = Reminder(d, store, bell);
+      await r.open();
+      await settle();
+      bell.fails = true;
+      await r.choose(9 * 60);
+      await settle();
+      final first = bell.rings.length;
+      await d.refresh();
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      expect(first, 0);
+      expect(bell.rings, isNotEmpty);
+      r.dispose();
+    });
+
     test('from before are cleared when there is none', () async {
       final d = await desk();
       final b = SlowBell()..rings.add(DateTime(2027));
@@ -662,6 +920,53 @@ void main() {
     });
   });
 
+  test('the physio’s list is not covered by an older answer', () async {
+    final slow = Line(w.clinic.as('ines'));
+    final p = PhysioDesk(Clinic(slow), await u.ines.whoAmI() as PhysioMe);
+    await p.refresh();
+    final wait = slow.late = Completer();
+    final old = p.refresh();
+    await settle();
+    await p.change((c) => c.addPatient(newId(), 'Noor'));
+    expect(p.files, hasLength(2));
+    wait.complete();
+    await old;
+    expect(p.files, hasLength(2));
+    p.dispose();
+  });
+
+  test('one odd session does not hide the others', () async {
+    await u.rosa.finish(sent(u.plan, hurt: const Hurt(1, 1, 84).sent));
+    await u.rosa.finish(sent(u.plan));
+    final odd = _Changed(w.clinic.as('ines'));
+    final p = PhysioDesk(Clinic(odd), await u.ines.whoAmI() as PhysioMe);
+    addTearDown(p.dispose);
+    odd.change = (files) =>
+        (((files[0]! as Map)['sessions']! as List)[0]! as Map)['started'] =
+            '0044-03-15T00:00:00+00:00 BC';
+    await p.refresh();
+    expect(p.files!.single.sessions, hasLength(1));
+    expect(p.files!.single.odd, 1);
+    // Not even something that is no list at all leads to an endless wait.
+    odd.change = (files) => files[0] = 'x';
+    await p.refresh();
+    expect(p.failed, isTrue);
+  });
+
+  test('silence after a newer answer does not worry the physio', () async {
+    final slow = Line(w.clinic.as('ines'));
+    final p = PhysioDesk(Clinic(slow), await u.ines.whoAmI() as PhysioMe);
+    addTearDown(p.dispose);
+    final wait = slow.late = Completer();
+    final old = p.refresh();
+    await settle();
+    await p.refresh();
+    slow.up = false;
+    wait.complete();
+    await old;
+    expect(p.failed, isFalse);
+  });
+
   test('new pain is on top of the physio’s list', () async {
     final other = newId();
     await u.ines.addPatient(other, 'Aaron');
@@ -673,6 +978,15 @@ void main() {
     await u.rosa.finish(sent(u.plan, hurt: const Hurt(1, 1, 84).sent));
     await d.refresh();
     expect(d.sorted.first.id, u.id);
+  });
+
+  test('degrees are rounded to five', () {
+    expect(
+      [
+        for (final d in [82, 83, 87, 88, 0]) five(d),
+      ],
+      [80, 85, 85, 90, 0],
+    );
   });
 
   group('weeks', () {

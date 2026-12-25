@@ -266,9 +266,12 @@ void main() {
   test('not even the owner changes what is finished', () async {
     final w = await fresh();
     final u = await usual(w);
+    final hurt = newId();
     await u.rosa.finish(
-      sent(u.plan, hurt: {'position': 1, 'move': 1, 'degrees': 84}),
+      sent(u.plan, id: hurt, hurt: {'position': 1, 'move': 1, 'degrees': 84}),
     );
+    await u.rosa.sayWhere(hurt, Place.shoulder);
+    await u.ines.sawHurt(hurt);
     for (final sql in [
       'update sessions set day = day - 1',
       "update sessions set ending = 'done'",
@@ -277,6 +280,10 @@ void main() {
       'update plan_items set goal = 60',
       "update plans set note = 'x'",
       'update hurts set degrees = 1',
+      "update hurts set place = 'neck'",
+      'update hurts set place = null',
+      'update hurts set seen_at = now()',
+      'update hurts set seen_at = null',
       'delete from sessions',
       'delete from session_items',
       'delete from hurts',
@@ -298,6 +305,39 @@ void main() {
     }
   });
 
+  test('forgetting one patient opens the door for them alone', () async {
+    final w = await fresh();
+    final u = await usual(w);
+    final other = await addPatient(u.ines, 'Tobias');
+    await u.rosa.finish(sent(u.plan));
+    await expectLater(
+      db.runTx((t) async {
+        await PgWire(
+          db,
+          w.id('ines'),
+          false,
+        ).ask(t, 'forget_patient', {'p_patient': other});
+        await t.execute('reset role');
+        await t.execute('delete from session_items');
+      }),
+      throwsA(
+        isA<ServerException>().having(
+          (e) => e.message,
+          'message',
+          contains('never changed'),
+        ),
+      ),
+    );
+  });
+
+  test('a clinic in a zone nobody knows is refused', () async {
+    final w = await fresh();
+    await expectLater(
+      w.as('x').openClinic('P', 'C', 'Mars/Olympus'),
+      refuses(Refusal.bad),
+    );
+  });
+
   test('the day belongs to the clinic, not to the phone', () async {
     final w = await fresh();
     for (final zone in ['Pacific/Kiritimati', 'Pacific/Pago_Pago']) {
@@ -307,7 +347,10 @@ void main() {
       final phone = w.as('phone $zone', anonymous: true);
       await phone.useCode((await physio.newCode(id)).code);
       await phone.finish(sent(await sendPlan(physio, id)));
-      final day = (await physio.file(id)).sessions.single.day;
+      final file = await physio.file(id);
+      final day = file.sessions.single.day;
+      expect(file.today, day);
+      expect(file.plan!.day, day);
       final there = await db.execute(
         "select (now() at time zone '$zone')::date::text",
       );
@@ -390,6 +433,82 @@ void main() {
         ]);
         expect(got.toSet(), {'ok', Refusal.changed});
         expect((await u.ines.file(u.id)).plans, hasLength(2));
+      }
+    });
+    test('the two hundredth place is given once', () async {
+      for (var i = 0; i < 10; i++) {
+        final w = await fresh();
+        final u = await usual(w);
+        await db.execute(
+          Sql.named(
+            'insert into patients (id, physio, name) '
+            "select gen_random_uuid(), @me:uuid, 'P' from generate_series(1, 198)",
+          ),
+          parameters: {'me': w.id('ines')},
+        );
+        final got = await race([
+          for (final c in two)
+            () => addPatient(Clinic(PgWire(c, w.id('ines'), false))),
+        ]);
+        expect(got.toSet(), {'ok', Refusal.full});
+        expect(await u.ines.files(DateTime.utc(2000)), hasLength(200));
+      }
+    });
+    test('the thirtieth session of a day is taken once', () async {
+      for (var i = 0; i < 5; i++) {
+        final w = await fresh();
+        final u = await usual(w);
+        for (var n = 0; n < 29; n++) {
+          await u.rosa.finish(sent(u.plan));
+        }
+        final got = await race([
+          for (final c in two)
+            () => Clinic(PgWire(c, w.id('rosa'), true)).finish(sent(u.plan)),
+        ]);
+        expect(got.toSet(), {'ok', Refusal.later});
+      }
+    });
+    test('two pains after the end: one is kept, the other hears it', () async {
+      for (var i = 0; i < 25; i++) {
+        final w = await fresh();
+        final u = await usual(w);
+        final s = sent(u.plan);
+        await u.rosa.finish(s);
+        final got = await race([
+          for (final (n, c) in two.indexed)
+            () => Clinic(
+              PgWire(c, w.id('rosa'), true),
+            ).sayHurt(s['id']! as String, Hurt(1, n + 1, 90)),
+        ]);
+        expect(got.toSet(), {'ok', Refusal.different});
+      }
+    });
+    test('forgetting waits for nobody who waits for it', () async {
+      for (var i = 0; i < 40; i++) {
+        final w = await fresh();
+        final u = await usual(w);
+        final s = sent(u.plan);
+        await u.rosa.finish(s);
+        final code = (await u.ines.newCode(u.id)).code;
+        await w.signUp('new');
+        // The first code of a patient takes another way than a newer one.
+        if (i % 4 == 3) await db.execute('delete from codes');
+        final ines = Clinic(PgWire(two[1], w.id('ines'), false));
+        final rosa = Clinic(PgWire(two[0], w.id('rosa'), true));
+        final got = await race([
+          switch (i % 4) {
+            0 => () => Clinic(PgWire(two[0], w.id('new'), true)).useCode(code),
+            1 => () => rosa.sayHurt(s['id']! as String, const Hurt(1, 1, 90)),
+            2 => () => rosa.finish(sent(u.plan)),
+            _ => () => Clinic(
+              PgWire(two[0], w.id('ines'), false),
+            ).newCode(u.id),
+          },
+          () => ines.forgetPatient(u.id),
+        ]);
+        expect(got.first, anyOf('ok', Refusal.wrong, Refusal.notYours));
+        expect(got.last, 'ok');
+        expect(await u.ines.files(DateTime.utc(2000)), isEmpty);
       }
     });
     test('one code goes to one phone', () async {

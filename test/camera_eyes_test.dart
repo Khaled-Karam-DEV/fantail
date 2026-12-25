@@ -138,6 +138,19 @@ void main() {
     expect(camera.frames.hasListener, isFalse);
   });
 
+  test('an answer that comes after closing is not heard', () async {
+    final eyes = CameraEyes();
+    var closed = false;
+    await eyes.open(watch, (_, _) {
+      if (closed) fail('it spoke after closing');
+    });
+    camera.frames.add(_grey);
+    await Future<void>.delayed(Duration.zero);
+    closed = true;
+    await eyes.close();
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+  });
+
   for (final (code, why) in [
     ('CameraAccessDenied', WhyClosed.refused),
     ('CameraAccessDeniedWithoutPrompt', WhyClosed.refused),

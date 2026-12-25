@@ -262,12 +262,16 @@ class Sheet extends StatelessWidget {
   const Sheet({
     required this.children,
     this.actions = const [],
+    this.always,
     this.top = 20,
     super.key,
   });
 
   final List<Widget> children;
   final List<Widget> actions;
+
+  /// A button that never scrolls away.
+  final Widget? always;
   final double top;
 
   @override
@@ -281,7 +285,8 @@ class Sheet extends StatelessWidget {
       // there they come after the text.
       final fixed =
           actions.isNotEmpty &&
-          actions.length * (max(line, 28) + 36) < box.maxHeight * 0.5;
+          (actions.length + (always == null ? 0 : 1)) * (max(line, 28) + 36) <
+              box.maxHeight * 0.5;
       final buttons = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -303,7 +308,7 @@ class Sheet extends StatelessWidget {
                     Look.page,
                     top,
                     Look.page,
-                    24 + (fixed ? 0 : below),
+                    24 + (fixed || always != null ? 0 : below),
                   ),
                   children: [
                     ...children,
@@ -314,7 +319,7 @@ class Sheet extends StatelessWidget {
                   ],
                 ),
               ),
-              if (fixed)
+              if (fixed || always != null)
                 Padding(
                   padding: EdgeInsets.fromLTRB(
                     Look.page,
@@ -322,7 +327,14 @@ class Sheet extends StatelessWidget {
                     Look.page,
                     16 + below,
                   ),
-                  child: buttons,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (fixed) buttons,
+                      if (fixed && always != null) const SizedBox(height: 8),
+                      ?always,
+                    ],
+                  ),
                 ),
             ],
           ),
@@ -526,5 +538,23 @@ class Field extends StatelessWidget {
         borderSide: const BorderSide(color: Look.ink, width: 3),
       ),
     ),
+  );
+}
+
+/// Whose work this is built on: the letters, the model, the packages.
+class LicencesLink extends StatelessWidget {
+  const LicencesLink({super.key});
+
+  @override
+  Widget build(BuildContext context) => TextButton(
+    onPressed: () =>
+        showLicensePage(context: context, applicationName: 'Fantail'),
+    style: TextButton.styleFrom(
+      foregroundColor: Look.ink,
+      minimumSize: const Size(48, 48),
+      padding: EdgeInsets.zero,
+      textStyle: Look.small,
+    ),
+    child: const Text('Licences'),
   );
 }

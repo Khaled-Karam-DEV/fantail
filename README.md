@@ -1,31 +1,96 @@
 # Fantail
 
-Home exercises for small physiotherapy clinics. The physio sends a plan, the patient does it in front of the phone, and the camera counts each repetition.
+Home exercises for small physiotherapy clinics: the physio sends a plan, the patient does it in front of the phone, and the camera counts each full movement.
 
-**In progress.** The demo, both sides of the app, counting with the camera on Android and the database are there. Not published yet.
+It counts and shows movement. It does not diagnose or treat, and it is not a medical device.
 
-It counts and shows movement. It does not diagnose or treat.
+## At a glance
 
-## Start it
+| | |
+| --- | --- |
+| **For** | A physiotherapist with their own patients, and those patients at home |
+| **The problem** | "Did you do your exercises?" "Sure." Nobody knows who did them, how far they got, or where it hurt |
+| **Runs on** | Android. The web version is the demo only |
+| **Built with** | Flutter and Dart, MoveNet on the phone, Supabase (Postgres) |
+| **Tested** | Counting, screens, a real Postgres with people racing each other, the main path in Chrome and on an Android emulator |
 
-```
+## What is in it
+
+- **The patient** puts the phone two metres away. With each movement a paper fan opens as far as the arm or leg goes. A full one is kept and counted. Half of one folds away and is not.
+- **Three exercises:** side arm raise, side leg raise, knee straighten. All three turn around one joint, because one flat camera can see that well.
+- **"It hurts"** is always on the screen. One tap stops the exercise, and the physio sees which movement it was, how far it went, and where it hurt.
+- **The physio** writes the plan, gives the patient a code for their phone, and sees each week: which days were done, how far each movement went, and any pain first.
+- **Can't see you?** If a part of the body is out of the picture, the counting stops and says which part.
+- **No video is saved or sent.** The pictures are read on the phone and thrown away. Only numbers go to the clinic.
+- **No signal?** The session is kept on the phone and sent later. Sending it twice changes nothing.
+- **Reminders** come from the phone itself, on the days of the plan.
+- **A demo without a camera or sign-up.** Rosa, an invented patient, moves from prepared movements. The code that counts them is the code that counts the camera.
+
+## Run it
+
+You need Flutter 3.44.
+
+```sh
 flutter pub get
-flutter run
+flutter run              # an Android phone or emulator
+flutter run -d chrome    # the web, demo only
 ```
 
-No keys, no account.
+Without keys the app holds the demo only. In its menu, "Count me" counts you with your own camera instead of Rosa. That works on Android.
 
-## Check it
+### The real side
 
+This needs Docker and Node.
+
+```sh
+npx supabase start       # a Supabase on this computer; prints its address and its publishable key
+cp .env.example .env     # and fill in the two values
+flutter run --dart-define-from-file=.env
 ```
-dart run tool/check.dart
+
+From an Android emulator this computer is `http://10.0.2.2:47651`. Both values are public, a service key belongs nowhere in here.
+
+A clinic of your own needs a Supabase project with the migration, **anonymous sign-ins switched on** (patients have no name and no password, their code connects the phone) and confirmed e-mails for physios. The app has no page to sign up as a physio: make that account in Supabase. The first sign-in asks for the clinic's name.
+
+## The database
+
+One migration in `supabase/migrations`. The app cannot write to any table. It calls functions that check who is asking, and the important rules are held by the tables themselves:
+
+- A finished session keeps its own copy of what was asked. It stays the same when the plan changes later.
+- Each session has an id made on the phone, so the same one sent twice, or by two requests at once, is there once.
+- A patient reads only their own file, a physio only their own patients.
+- A code works once, for seven days. Wrong codes are limited, and so are sessions: thirty a day for one patient, the rest is taken later.
+- Deleting a patient deletes everything the clinic has about them. The copy on their own phone goes the next time it is opened with signal.
+
+## Tests
+
+```sh
+dart run tool/check.dart                    # format, analyze, unit and widget tests, guard
+dart run tool/check.dart database           # the migration and its rules on an empty Postgres (Docker)
+dart run tool/check.dart browser            # the main path in Chrome (chromedriver)
+flutter test integration_test -d <device>   # the main path on Android
 ```
 
-Checks the format, the analyzer, the tests and that no secret is in the repo. `dart run tool/check.dart web apk` also builds both.
+The counting is tested with good, half, fast, slow and shaky movements, and with the readings of a real person from a video. The demo keeps its rules in Dart and the real side keeps them in SQL, so one list of cases runs against both.
 
-The icons are drawn by the app's own fan: `flutter test tool/icons.dart`.
+## Good to know
+
+- **No iPhone version was built or tested.** Flutter could make one; this project never tried.
+- **The camera was never tested with a person standing in front of a real phone.** It was tested on an Android emulator, with a video of a real person as its camera.
+- The numbers are about right, not exact, so they are rounded to 5 degrees. Nobody compared them with a clinical tool.
+- Somebody who stands almost on the same spot as the patient can be mistaken for them.
+- Speed was measured on an emulator, not on a real phone. A phone that is too slow to count is told so, and nothing is counted.
+- A voice counts along. The code calls the phone's own voice; nobody has listened to it on a real phone yet.
+- The web version is the demo only. The camera counting is not in it.
+- The web version brings its own font, which has Latin letters. Names in other alphabets show as boxes there. On Android they are right.
+- The physio gets no push message. Pain is at the top of their list when they open the app.
+- One physio for each account. A clinic where two share patients would need more.
+- The clinic and everybody in it are invented.
+- A release build is signed with the debug key of the computer that made it. That is for trying out, not for a store, and a build from another computer does not install over it.
+- The real side was run on a local Supabase only. Nothing is hosted.
 
 ## Other people's work
 
 - [MoveNet Thunder](https://www.kaggle.com/models/google/movenet), Google, Apache License 2.0. It finds the body in the picture, on the phone.
 - [Atkinson Hyperlegible Next](https://www.brailleinstitute.org/freefont/), Braille Institute, SIL Open Font License 1.1 (`assets/fonts/OFL.txt`).
+- "[Jumping jacks and burpees](https://commons.wikimedia.org/wiki/File:Jumping_jacks_and_burpees.webm)" by Taco fleur, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). `test/real/jumping_jacks.txt` holds only the positions of the joints from 14 seconds of it, and is under the same licence.

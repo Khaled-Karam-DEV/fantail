@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fantail/app/outbox.dart';
 import 'package:fantail/app/store.dart';
 import 'package:fantail/data/clinic.dart';
@@ -22,11 +24,21 @@ class _Clinic implements Cloud {
 
   /// The clinic hears the code, but the phone does not hear its yes.
   bool loseCode = false;
+
+  /// The clinic hears a plan, and then the connection is gone.
+  bool losePlan = false;
   bool up = true;
 
   /// Nobody answers who this is.
   bool who = true;
   int finished = 0;
+  int plans = 0;
+
+  /// A plan takes this long.
+  Completer<void>? sending;
+
+  /// Leaving takes this long.
+  Completer<void>? leaving;
 
   @override
   Duration get patience => Duration.zero;
@@ -37,6 +49,14 @@ class _Clinic implements Cloud {
     if (!up || !who && name == 'who') throw const NoAnswer();
     final a = await _in!.call(name, args);
     if (name == 'finish_session') finished++;
+    if (name == 'send_plan') {
+      plans++;
+      await sending?.future;
+    }
+    if (name == 'send_plan' && losePlan) {
+      up = losePlan = false;
+      throw const NoAnswer();
+    }
     if (name == 'use_code' && loseCode) throw const NoAnswer();
     return a;
   }
@@ -51,7 +71,10 @@ class _Clinic implements Cloud {
   }
 
   @override
-  Future<void> signOut() async => _in = null;
+  Future<void> signOut() async {
+    _in = null;
+    await leaving?.future;
+  }
 }
 
 /// The whole way through the doors, in and out again.
@@ -142,6 +165,7 @@ void main() {
 
   Future<void> enter(WidgetTester t, String code) async {
     await tap(t, find.text('I have a code'));
+    expect(find.textContaining('They never see you'), findsOneWidget);
     await t.enterText(find.byType(TextField), code.toLowerCase());
     await pass(t, 100);
     await tap(t, find.text('Connect'));
@@ -152,6 +176,17 @@ void main() {
     final (_, _, code) = await clinic();
     await enter(t, code);
     expect(find.textContaining('2 exercises'), findsOneWidget);
+  });
+
+  testWidgets('a new patient has one week, not three empty ones', (t) async {
+    await open(t);
+    final (ines, rosa, code) = await clinic();
+    await enter(t, code);
+    await Clinic(cloud).finish(sent((await ines.file(rosa)).plan!.id));
+    await open(t, again: true);
+    await tap(t, find.byTooltip('Your weeks'));
+    expect(find.text('This week'), findsOneWidget);
+    expect(find.text('Last week'), findsNothing);
   });
 
   testWidgets('a code whose answer got lost still leads in', (t) async {
@@ -249,6 +284,56 @@ void main() {
     expect(find.text('Millrace Physio'), findsOneWidget);
     expect(await store.read('me'), isNull);
     expect(bell.times, isEmpty);
+  });
+
+  testWidgets('a plan changed after a lost answer is a plan of its own', (
+    t,
+  ) async {
+    await open(t);
+    await clinic();
+    await signIn(t);
+    await tap(t, find.text('Rosa Lindqvist'));
+    await tap(t, find.text('Change the plan'));
+    cloud.losePlan = true;
+    await tap(t, find.text('Sun'));
+    await tap(t, find.text('Send to Rosa'));
+    expect(find.textContaining('No answer'), findsOneWidget);
+    cloud.up = true;
+    await tap(t, find.text('Sat'));
+    await tap(t, find.text('Send to Rosa'));
+    // The first one had arrived, so this is an older form now.
+    expect(find.textContaining('changed meanwhile'), findsOneWidget);
+    await tap(t, find.text('Sat'));
+    await tap(t, find.text('Send to Rosa'));
+    expect(find.text('Change the plan'), findsOneWidget);
+  });
+
+  testWidgets('signing out hides the names at once', (t) async {
+    await open(t);
+    await clinic();
+    await signIn(t);
+    expect(find.text('Rosa Lindqvist'), findsOneWidget);
+    final slow = cloud.leaving = Completer();
+    await tap(t, find.byTooltip('Sign out'));
+    expect(find.text('Rosa Lindqvist'), findsNothing);
+    slow.complete();
+    await pass(t);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('a plan sent with two fast taps goes out once', (t) async {
+    await open(t);
+    await clinic();
+    await signIn(t);
+    await tap(t, find.text('Rosa Lindqvist'));
+    await tap(t, find.text('Change the plan'));
+    final before = cloud.plans;
+    final slow = cloud.sending = Completer();
+    await t.tap(find.text('Send to Rosa'));
+    await t.tap(find.text('Send to Rosa'));
+    slow.complete();
+    await pass(t);
+    expect(cloud.plans, before + 1);
   });
 
   testWidgets('one session with three refused letters is one session', (

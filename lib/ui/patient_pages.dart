@@ -12,6 +12,10 @@ import 'paper.dart';
 import 'parts.dart';
 import 'words.dart';
 
+const _outTitle = 'This phone is not connected any more';
+String _outWords(String who) =>
+    'Another phone took over, or $who closed your file. Ask for a new code.';
+
 /// The patient's first page: what to do today, and one large button.
 class TodayPage extends StatelessWidget {
   const TodayPage({
@@ -40,10 +44,8 @@ class TodayPage extends StatelessWidget {
       final who = desk.me.physioFirst;
       if (desk.out) {
         return ReadingPage(
-          title: 'This phone is not connected any more',
-          under:
-              'Another phone took over, or $who closed your file. '
-              'Ask for a new code.',
+          title: _outTitle,
+          under: _outWords(who),
           actions: [
             if (onNewCode != null)
               CardButton('Type a new code', onTap: onNewCode),
@@ -61,6 +63,16 @@ class TodayPage extends StatelessWidget {
             if (desk.stale) CardButton('Try again', onTap: desk.refresh),
           ],
           children: const [],
+        );
+      }
+      if (file.planOdd) {
+        return ReadingPage(
+          title: 'Update the app',
+          under:
+              '$who sent a new plan that this version of Fantail can’t read. '
+              'Better no exercises than the old ones.',
+          actions: [CardButton('Look again', onTap: desk.refresh)],
+          children: [..._waiting(who)],
         );
       }
       if (plan == null) {
@@ -227,7 +239,16 @@ class WeeksPage extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: desk,
     builder: (context, _) {
-      final file = desk.file!;
+      final file = desk.file;
+      // Closed while this page was open.
+      if (file == null) {
+        return ReadingPage(
+          title: _outTitle,
+          under: _outWords(desk.me.physioFirst),
+          onBack: onBack,
+          children: const [],
+        );
+      }
       return ReadingPage(
         title: 'Your weeks',
         onBack: onBack,
@@ -246,10 +267,13 @@ class WeeksPage extends StatelessWidget {
 
 /// The same picture for the patient and for the physio.
 List<Widget> progress(PatientFile file) => [
-  for (var i = 0; i < 4; i++) ...[
-    _Week(file, addDays(mondayOf(file.today), -7 * i), i),
-    const SizedBox(height: 20),
-  ],
+  for (var i = 0; i < 4; i++)
+    // Before the first plan there is nothing to show.
+    if (i == 0 ||
+        file.planOn(addDays(mondayOf(file.today), 6 - 7 * i)) != null) ...[
+      _Week(file, addDays(mondayOf(file.today), -7 * i), i),
+      const SizedBox(height: 20),
+    ],
   Semantics(
     header: true,
     child: const Text('How far each week', style: Look.head),

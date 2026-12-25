@@ -73,12 +73,21 @@ enum Trip { sending, waiting, arrived, refused }
 /// Sends finished sessions, oldest first. A letter leaves only when the clinic
 /// has it. No answer means: again later, with exactly the same content.
 class Outbox {
-  Outbox(this._clinic, this._store, {this.onChange, this.onArrived});
+  Outbox(
+    this._clinic,
+    this._store, {
+    this.onChange,
+    this.onArrived,
+    this.makeRoom,
+  });
 
   final Clinic _clinic;
   final Store _store;
   final void Function()? onChange;
   final void Function(Letter l)? onArrived;
+
+  /// Throws away what can be fetched again, when the phone is full.
+  final Future<void> Function()? makeRoom;
 
   static const every = Duration(seconds: 30);
   static const _key = 'outbox';
@@ -170,9 +179,12 @@ class Outbox {
   });
 
   Future<void> _run() async {
-    while (!_closed && waiting.isNotEmpty) {
-      final l = waiting.first;
-      if (l._fresh) return;
+    // Sessions the clinic takes later. What belongs to them waits as well, and
+    // everything else goes on: a pain must not stand behind them.
+    final held = <String>{};
+    while (!_closed) {
+      final l = waiting.where((l) => !held.contains(l.session)).firstOrNull;
+      if (l == null || l._fresh) break;
       try {
         if (l.body case final body?) {
           await _clinic.finish(body);
@@ -186,7 +198,33 @@ class Outbox {
         onArrived?.call(l);
         _letters.remove(l);
       } on Refused catch (e) {
-        l.refused = e.why;
+        if (e.why == Refusal.later) {
+          final pain = waiting
+              .where((p) => p.hurt != null && p.session == l.session)
+              .firstOrNull;
+          if (l.body?['hurt'] != null || pain == null || pain._fresh) {
+            held.add(l.session);
+            continue;
+          }
+          // The clinic has nothing of this session yet, and takes more of them
+          // when it hurt. So the pain goes inside, and does not wait a day.
+          final i = _letters.indexOf(l);
+          _letters[i] = Letter.session({
+            ...l.body!,
+            'hurt': pain.hurt!.sent,
+          }, l.plan);
+          _letters.remove(pain);
+        } else if (e.why == Refusal.different && l.body?['hurt'] != null) {
+          // An earlier try without the pain got there after all, too late to
+          // answer. The clinic lacks only the pain.
+          _letters[_letters.indexOf(l)] = Letter.hurt(
+            l.session,
+            Hurt.read((l.body!['hurt']! as Map).cast()),
+          );
+          _arrived.add(l.session);
+        } else {
+          l.refused = e.why;
+        }
       } on NoAnswer {
         _silent = true;
         if (!_closed) onChange?.call();
@@ -195,6 +233,9 @@ class Outbox {
       await _save();
       if (!_closed) onChange?.call();
     }
+    if (held.isEmpty) return;
+    _silent = true;
+    if (!_closed) onChange?.call();
   }
 
   /// Tries once more to write what is only in the memory.
@@ -203,11 +244,13 @@ class Outbox {
   }
 
   Future<void> _save() async {
+    Future<void> write() =>
+        _store.write(_key, [..._unread, for (final l in _letters) l.toJson()]);
     try {
-      await _store.write(_key, [
-        ..._unread,
-        for (final l in _letters) l.toJson(),
-      ]);
+      await write().onError((_, _) async {
+        await makeRoom?.call();
+        await write();
+      });
       unsafe = false;
     } on Object {
       unsafe = _letters.isNotEmpty;

@@ -82,7 +82,7 @@ class _ExercisePageState extends State<ExercisePage>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   Run? _run;
   DemoEyes? _performer;
-  late final Ticker _ticker = createTicker(_tick);
+  late final Ticker _ticker;
   Duration _before = Duration.zero;
 
   /// Everything below moves on every frame, and only the painters look.
@@ -111,6 +111,8 @@ class _ExercisePageState extends State<ExercisePage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // Not at its first use: that could be in dispose, which is too late.
+    _ticker = createTicker(_tick);
     if (!widget.gear.explain) _begin();
   }
 
@@ -264,7 +266,9 @@ class _ExercisePageState extends State<ExercisePage>
     final run = _run;
     if (run == null) {
       return ExplainPage(
-        onReady: () => setState(_begin),
+        // The file can have been closed while this was read.
+        onReady: () =>
+            widget.desk.canStart ? setState(_begin) : widget.onClose(),
         onClose: widget.onClose,
       );
     }
@@ -834,13 +838,13 @@ class _Finished extends StatelessWidget {
           CardButton('Back to today', onTap: onClose)
         else
           CardButton.light('Back to today', onTap: onClose),
-        // Whoever stood two metres away can't be here in the same moment.
-        CardButton(
-          'It hurts',
-          color: Look.red,
-          onTap: () => unawaited(run.itHurts()),
-        ),
       ],
+      // Whoever stood two metres away can't be here in the same moment.
+      always: CardButton(
+        'It hurts',
+        color: Look.red,
+        onTap: () => unawaited(run.itHurts()),
+      ),
       children: [
         Semantics(
           header: true,

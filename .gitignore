@@ -51,3 +51,7 @@ app.*.map.json
 node_modules/
 /supabase/.temp/
 /supabase/.branches/
+
+# Supabase on this computer
+/supabase/.temp/
+/supabase/.branches/

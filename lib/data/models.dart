@@ -8,6 +8,21 @@ List<T> listOf<T>(Object? json, T Function(Json) read) => [
   for (final x in json! as List<Object?>) read((x! as Map).cast()),
 ];
 
+/// What can be read of [json], and how much can't. One odd session must not
+/// hide a patient, and one patient not all the others.
+(List<T>, int) _readable<T>(Object? json, T Function(Json) read) {
+  final good = <T>[];
+  var odd = 0;
+  for (final x in json! as List<Object?>) {
+    try {
+      good.add(read((x! as Map).cast()));
+    } on Object {
+      odd++;
+    }
+  }
+  return (good, odd);
+}
+
 /// A calendar day, kept as midnight UTC so that no clock change can move it.
 DateTime dayOf(DateTime t) => DateTime.utc(t.year, t.month, t.day);
 String dayText(DateTime d) => d.toIso8601String().substring(0, 10);
@@ -267,16 +282,25 @@ class PatientFile {
     required this.today,
     required this.plans,
     required this.sessions,
+    this.odd = 0,
+    this.planOdd = false,
   });
 
-  factory PatientFile.read(Json j) => PatientFile(
-    id: j['id']! as String,
-    name: j['name']! as String,
-    connected: j['connected']! as bool,
-    today: DateTime.parse('${j['today']}T00:00:00Z'),
-    plans: listOf(j['plans'], Plan.read),
-    sessions: listOf(j['sessions'], Session.read),
-  );
+  factory PatientFile.read(Json j) {
+    final (plans, oddPlans) = _readable(j['plans'], Plan.read);
+    final newest = (j['plans']! as List<Object?>).reversed.take(1).toList();
+    final (sessions, oddSessions) = _readable(j['sessions'], Session.read);
+    return PatientFile(
+      id: j['id']! as String,
+      name: j['name']! as String,
+      connected: j['connected']! as bool,
+      today: DateTime.parse('${j['today']}T00:00:00Z'),
+      plans: plans,
+      sessions: sessions,
+      odd: oddPlans + oddSessions,
+      planOdd: j['planOdd'] == true || _readable(newest, Plan.read).$2 > 0,
+    );
+  }
 
   final String id;
   final String name;
@@ -293,6 +317,12 @@ class PatientFile {
   /// Newest first.
   final List<Session> sessions;
 
+  /// Plans and sessions that this version of the app can't read.
+  final int odd;
+
+  /// The newest plan is one of them, so [plan] is an older one.
+  final bool planOdd;
+
   PatientFile withSessions(List<Session> s) => PatientFile(
     id: id,
     name: name,
@@ -300,6 +330,8 @@ class PatientFile {
     today: today,
     plans: plans,
     sessions: s,
+    odd: odd,
+    planOdd: planOdd,
   );
 
   Plan? get plan => plans.isEmpty ? null : plans.last;
@@ -317,5 +349,7 @@ class PatientFile {
     'today': dayText(today),
     'plans': [for (final p in plans) p.toJson()],
     'sessions': [for (final s in sessions) s.toJson()],
+    // The unreadable plan itself is not kept.
+    if (planOdd) 'planOdd': true,
   };
 }

@@ -128,6 +128,7 @@ class _Row extends StatelessWidget {
             )
           else
             Text(weekWords(file.week(monday)), style: Look.small),
+          if (file.odd > 0) Text(oddWords(file.odd), style: Look.small),
           if (file.plan != null) ...[
             const SizedBox(height: 12),
             WeekFans(file, monday, size: 34),
@@ -202,6 +203,10 @@ class _PatientPageState extends State<PatientPage> {
         children: [
           if (_problem != null) ...[
             Note(_problem!),
+            const SizedBox(height: 12),
+          ],
+          if (file.odd > 0) ...[
+            Note(oddWords(file.odd)),
             const SizedBox(height: 12),
           ],
           for (final s in file.newHurts) ...[
@@ -459,6 +464,7 @@ class _PlanPageState extends State<PlanPage> {
   }
 
   Future<void> _send() async {
+    if (_busy) return;
     setState(() {
       _busy = true;
       _problem = null;
@@ -852,8 +858,10 @@ class _ForgetPage extends StatelessWidget {
     ],
     children: const [
       Text(
-        'The plans, all sessions and everything about pain are deleted, and '
-        'the phone is disconnected. This can’t be undone.',
+        'The plans, all sessions and everything about pain are deleted from '
+        'the clinic, and the phone is disconnected. The copy on their phone '
+        'goes the next time they open the app with signal. This can’t be '
+        'undone.',
         style: Look.body,
       ),
     ],

@@ -73,7 +73,12 @@ Future<bool> _database() async {
   const name = 'fantail_check_db';
   final started = await Process.run('docker', [
     ...['run', '--rm', '-d', '--name', name, '-p', '127.0.0.1:47633:5432'],
-    ...['-e', 'POSTGRES_PASSWORD=postgres', 'postgres:17-alpine'],
+    ...[
+      '-e',
+      'POSTGRES_PASSWORD=postgres',
+      'postgres:17-alpine@sha256:'
+          '84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325',
+    ],
   ]);
   if (started.exitCode != 0) {
     stderr.writeln('Docker did not start a database: ${started.stderr}');
@@ -177,6 +182,9 @@ Future<bool> _guard() async {
     'android:dataExtractionRules="@xml/no_backup"',
   ]) {
     if (!manifest.contains(line)) bad.add('AndroidManifest.xml: $line is gone');
+  }
+  for (final word in ['usesCleartextTraffic', 'debuggable']) {
+    if (manifest.contains(word)) bad.add('AndroidManifest.xml: has $word');
   }
   for (final block in ['cloud-backup', 'device-transfer']) {
     final inside = RegExp(

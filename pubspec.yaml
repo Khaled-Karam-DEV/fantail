@@ -36,6 +36,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/fonts/OFL.txt
+    - assets/model/LICENSE.txt
     # Seven megabytes that the web demo has no use for.
     - path: assets/model/movenet_thunder_int8.tflite
       platforms: [android, ios]

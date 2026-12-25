@@ -11,14 +11,9 @@ import 'ui/shell.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  LicenseRegistry.addLicense(() async* {
-    yield LicenseEntryWithLineBreaks([
-      'Atkinson Hyperlegible Next',
-    ], await rootBundle.loadString('assets/fonts/OFL.txt'));
-  });
+  LicenseRegistry.addLicense(licences);
   final parts = Parts(
     store: DeviceStore(),
-    demoStore: DeviceStore('fantail.demo.'),
     cloud: await Cloud.open(),
     bell: phone.bell(),
     voice: PhoneVoice(),
@@ -35,10 +30,45 @@ Future<void> main() async {
   );
 }
 
-class FantailApp extends StatelessWidget {
+/// The packages bring their own. These two came as files.
+Stream<LicenseEntry> licences() async* {
+  for (final (name, file) in [
+    ('Atkinson Hyperlegible Next', 'assets/fonts/OFL.txt'),
+    ('MoveNet Thunder, Google', 'assets/model/LICENSE.txt'),
+  ]) {
+    yield LicenseEntryWithLineBreaks([name], await rootBundle.loadString(file));
+  }
+}
+
+class FantailApp extends StatefulWidget {
   const FantailApp(this.parts, {super.key});
 
   final Parts parts;
+
+  @override
+  State<FantailApp> createState() => _FantailAppState();
+}
+
+class _FantailAppState extends State<FantailApp> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    // Before the one of [MaterialApp], which would put a second page on top.
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// There is one page. An address changed by hand changes nothing.
+  @override
+  Future<bool> didPushRouteInformation(RouteInformation _) async => true;
+
+  Route<void> _start(RouteSettings? _) =>
+      MaterialPageRoute(builder: (_) => Shell(widget.parts));
 
   @override
   Widget build(BuildContext context) => AnnotatedRegion(
@@ -53,7 +83,9 @@ class FantailApp extends StatelessWidget {
       title: 'Fantail',
       debugShowCheckedModeBanner: false,
       theme: Look.theme,
-      home: Shell(parts),
+      // An address with more in it leads to the same page.
+      onGenerateRoute: _start,
+      onGenerateInitialRoutes: (_) => [_start(null)],
     ),
   );
 }

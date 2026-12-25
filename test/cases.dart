@@ -169,6 +169,15 @@ void cases(Future<World> Function() fresh) {
       await expectLater(u.rosa.file(u.id), refuses(Refusal.notYours));
       await phone.finish(sent(u.plan));
     });
+    test('a patient does not open a clinic', () async {
+      final u = await usual(w);
+      final tom = w.as('tom');
+      await tom.useCode((await u.ines.newCode(u.id)).code);
+      await expectLater(
+        tom.openClinic('Tom', 'Toms', 'UTC'),
+        refuses(Refusal.isPatient),
+      );
+    });
     test('a physio keeps their own place', () async {
       final u = await usual(w);
       final code = (await u.ines.newCode(u.id)).code;
@@ -491,6 +500,85 @@ void cases(Future<World> Function() fresh) {
         final u = await usual(w);
         await expectLater(
           u.rosa.finish(sent(u.plan, items: items, hurt: hurt)),
+          refuses(Refusal.bad),
+        );
+        expect((await u.ines.file(u.id)).sessions, isEmpty);
+      });
+    }
+    test('takes thirty in a day, the rest later, and pain always', () async {
+      final u = await usual(w);
+      final first = sent(u.plan);
+      await u.rosa.finish(first);
+      for (var i = 1; i < 30; i++) {
+        await u.rosa.finish(sent(u.plan));
+      }
+      final late = sent(u.plan);
+      await expectLater(u.rosa.finish(late), refuses(Refusal.later));
+      // One whose answer got lost is still known, and pain still arrives.
+      await u.rosa.finish(first);
+      await u.rosa.finish(
+        sent(u.plan, hurt: {'position': 1, 'move': 1, 'degrees': 84}),
+      );
+      await w.later(const Duration(hours: 25));
+      await u.rosa.finish(late);
+      expect((await u.ines.file(u.id)).sessions, hasLength(32));
+    });
+    test('even with pain sixty in a day are enough', () async {
+      final u = await usual(w);
+      Json pain() =>
+          sent(u.plan, hurt: {'position': 1, 'move': 1, 'degrees': 84});
+      for (var i = 0; i < 60; i++) {
+        await u.rosa.finish(pain());
+      }
+      await expectLater(u.rosa.finish(pain()), refuses(Refusal.later));
+    });
+    for (final (name, wrong) in <(String, Json)>[
+      (
+        'degrees as text',
+        {
+          'items': [
+            [
+              ['121', 2400, 'full'],
+            ],
+            <Object>[],
+          ],
+        },
+      ),
+      (
+        'milliseconds as text',
+        {
+          'items': [
+            [
+              [121, '2400', 'full'],
+            ],
+            <Object>[],
+          ],
+        },
+      ),
+      (
+        'a movement of more than an hour',
+        {
+          'items': [
+            [full(121, 3600001)],
+            <Object>[],
+          ],
+        },
+      ),
+      (
+        'a pain in text',
+        {
+          'hurt': {'position': '1', 'move': 1, 'degrees': 84},
+        },
+      ),
+      ('a start before all phones', {'started': '1969-12-31T23:59:59Z'}),
+      ('a start before year one', {'started': '0044-03-15T00:00:00Z BC'}),
+      ('an end in 2200', {'finished': '2200-01-01T00:00:00Z'}),
+      ('an end that never comes', {'finished': 'infinity'}),
+    ]) {
+      test('refuses $name', () async {
+        final u = await usual(w);
+        await expectLater(
+          u.rosa.finish({...sent(u.plan), ...wrong}),
           refuses(Refusal.bad),
         );
         expect((await u.ines.file(u.id)).sessions, isEmpty);
