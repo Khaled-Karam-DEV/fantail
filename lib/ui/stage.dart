@@ -89,7 +89,7 @@ class StagePainter extends CustomPainter {
 
   /// Where a joint of [b] is on a canvas of [size].
   Offset place(Body b, Joint j, Size size) {
-    final ground = size.height * (1 - floor * .45);
+    final ground = _ground(size);
     // One picture height on the screen: as large as the wall allows, with
     // room for the open fan.
     final tall =
@@ -112,9 +112,18 @@ class StagePainter extends CustomPainter {
     return Offset(
       size.width / 2 -
           (s.x - frame.x + aside * frame.tall * way(exercise, side)) * tall,
-      ground + (s.y - frame.feet) * tall,
+      ground + (s.y - frame.feet) * tall - _lift * tall * .00212,
     );
   }
+
+  double _ground(Size size) => size.height * (1 - floor * .45);
+
+  /// A fan that is longer than the leg needs room below the feet.
+  double get _lift => switch (exercise) {
+    Exercise.arm => 0,
+    Exercise.leg => 24,
+    Exercise.knee => 30,
+  };
 
   static int way(Exercise e, Side s) => Framing.way(e, s);
 
@@ -131,7 +140,7 @@ class StagePainter extends CustomPainter {
       switch (e) {
         Exercise.arm => 178,
         Exercise.leg => 196,
-        Exercise.knee => 150,
+        Exercise.knee => 126,
       };
 
   @override
@@ -203,7 +212,7 @@ class StagePainter extends CustomPainter {
 
   void _chair(Canvas canvas, Offset hips, double u, int turn, Size size) {
     final wood = Paint()..color = Look.wood;
-    final ground = size.height * (1 - floor * .45) + 8 * u;
+    final ground = _ground(size) + (8 - _lift) * u;
     final seat = hips.dy + 22 * u;
     Rect r(double x0, double y0, double x1, double y1) => Rect.fromPoints(
       Offset(hips.dx + x0 * u * turn, y0),
@@ -227,7 +236,7 @@ class StagePainter extends CustomPainter {
     final wood = Paint()..color = Look.wood;
     final other = side == Side.right ? Side.left : Side.right;
     final hand = at(other.wrist);
-    final ground = size.height * (1 - floor * .45) + 8 * u;
+    final ground = _ground(size) + (8 - _lift) * u;
     final x = hand.dx - 10 * u * turn;
     Rect r(double x0, double y0, double x1, double y1) => Rect.fromPoints(
       Offset(x + x0 * u * turn, y0),

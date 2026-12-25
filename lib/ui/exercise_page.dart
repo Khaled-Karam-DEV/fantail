@@ -99,6 +99,9 @@ class _ExercisePageState extends State<ExercisePage>
   int _index = 0;
   Place? _place;
 
+  /// A small screen: the figure needs the room more than the number does.
+  bool _tight = false;
+
   final _all = GlobalKey(), _stage = GlobalKey(), _row = GlobalKey();
 
   bool get _calm => MediaQuery.disableAnimationsOf(context);
@@ -270,6 +273,7 @@ class _ExercisePageState extends State<ExercisePage>
         body: LayoutBuilder(
           builder: (context, box) {
             final wide = box.maxWidth > 700 && box.maxWidth > box.maxHeight;
+            _tight = box.maxHeight < 700;
             final stage = _stageBox(run, box);
             final below = run.over
                 ? _after(run)
@@ -408,40 +412,43 @@ class _ExercisePageState extends State<ExercisePage>
   }
 
   Widget _top(Run run) => Padding(
-    padding: const EdgeInsets.fromLTRB(Look.page, 8, 8, 0),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Semantics(
-                  header: true,
-                  child: Text(run.item.exercise.title, style: Look.head),
-                ),
-                Text(
-                  '${run.item.sideText}, to ${run.item.goal}°',
-                  style: Look.small.copyWith(color: Look.ink),
-                ),
-              ],
+    padding: EdgeInsets.fromLTRB(Look.page, _tight ? 0 : 8, 8, 0),
+    child: MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.2,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Semantics(
+                    header: true,
+                    child: Text(run.item.exercise.title, style: Look.head),
+                  ),
+                  Text(
+                    '${run.item.sideText}, to ${run.item.goal}°',
+                    style: Look.small.copyWith(color: Look.ink),
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-        IconTap(
-          run.muted ? Icons.volume_off_outlined : Icons.volume_up_outlined,
-          label: run.muted ? 'Turn the voice on' : 'Turn the voice off',
-          onTap: run.mute,
-        ),
-        IconTap(
-          Icons.skip_next_outlined,
-          label: 'Skip this exercise',
-          onTap: run.skip,
-        ),
-        IconTap(Icons.close, label: 'Stop and save', onTap: _leave),
-      ],
+          IconTap(
+            run.muted ? Icons.volume_off_outlined : Icons.volume_up_outlined,
+            label: run.muted ? 'Turn the voice on' : 'Turn the voice off',
+            onTap: run.mute,
+          ),
+          IconTap(
+            Icons.skip_next_outlined,
+            label: 'Skip this exercise',
+            onTap: run.skip,
+          ),
+          IconTap(Icons.close, label: 'Stop and save', onTap: _leave),
+        ],
+      ),
     ),
   );
 
@@ -452,7 +459,7 @@ class _ExercisePageState extends State<ExercisePage>
       child: MediaQuery.withClampedTextScaling(
         maxScaleFactor: 1.25,
         child: SizedBox(
-          height: 156,
+          height: _tight ? 96 : 156,
           child: Row(
             children: [
               Semantics(
@@ -478,7 +485,12 @@ class _ExercisePageState extends State<ExercisePage>
                   ),
                   child: MediaQuery.withNoTextScaling(
                     key: ValueKey((_index, n)),
-                    child: Text('$n', style: Look.huge),
+                    child: Text(
+                      '$n',
+                      style: _tight
+                          ? Look.huge.copyWith(fontSize: 104)
+                          : Look.huge,
+                    ),
                   ),
                 ),
               ),
@@ -491,7 +503,7 @@ class _ExercisePageState extends State<ExercisePage>
                     ExcludeSemantics(
                       child: Text(
                         'of ${run.item.repetitions}',
-                        style: Look.title,
+                        style: _tight ? Look.head : Look.title,
                       ),
                     ),
                     const SizedBox(height: 4),
@@ -540,16 +552,16 @@ class _ExercisePageState extends State<ExercisePage>
             painter: RowPainter(run.item.repetitions, _landed, room),
           ),
         ),
-        const SizedBox(height: 12),
+        SizedBox(height: _tight ? 8 : 12),
         if (_performer case final p?) ...[
           _Wishes(p, onWish: (c) => setState(() => p.perform(c))),
-          const SizedBox(height: 12),
+          SizedBox(height: _tight ? 8 : 12),
         ],
         CardButton(
           'It hurts',
           color: Look.red,
-          height: 112,
-          size: 34,
+          height: _tight ? 84 : 112,
+          size: _tight ? 28 : 34,
           onTap: () => unawaited(run.finish(hurt: true)),
         ),
       ],

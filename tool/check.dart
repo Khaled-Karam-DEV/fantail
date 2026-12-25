@@ -1,5 +1,6 @@
 // Runs what GitHub runs:  dart run tool/check.dart [part ...]
-// Parts: format analyze test guard web apk. No part means the first four.
+// Parts: format analyze test guard database web browser apk. No part means the
+// first four. `database` needs Docker, `browser` needs Chrome and chromedriver.
 import 'dart:io';
 
 final _parts = <String, Future<bool> Function()>{
@@ -7,12 +8,14 @@ final _parts = <String, Future<bool> Function()>{
     'format',
     '--output=none',
     '--set-exit-if-changed',
-    for (final d in ['lib', 'test', 'tool', 'integration_test'])
+    for (final d in ['lib', 'test', 'tool', 'integration_test', 'test_driver'])
       if (Directory(d).existsSync()) d,
   ]),
   'analyze': () => _run('flutter', ['analyze']),
-  'test': () => _run('flutter', ['test']),
+  'test': () => _run('flutter', ['test', '--exclude-tags', 'database']),
   'guard': _guard,
+  'database': _database,
+  'browser': _browser,
   'web': () =>
       _run('flutter', ['build', 'web', '--release', '--no-web-resources-cdn']),
   'apk': () async =>
@@ -45,14 +48,70 @@ Future<void> main(List<String> wanted) async {
   exit(failed.isEmpty ? 0 : 1);
 }
 
-Future<bool> _run(String cmd, List<String> args) async {
+Future<bool> _run(
+  String cmd,
+  List<String> args, [
+  Map<String, String>? env,
+]) async {
   final p = await Process.start(
     cmd,
     args,
     runInShell: true,
+    environment: env,
     mode: ProcessStartMode.inheritStdio,
   );
   return await p.exitCode == 0;
+}
+
+/// The same cases against a real Postgres, in a container that only lives for
+/// this. With FANTAIL_DB_PORT set it uses the one that is there.
+Future<bool> _database() async {
+  if (Platform.environment['FANTAIL_DB_PORT'] != null) return _cases();
+  const name = 'fantail_check_db';
+  final started = await Process.run('docker', [
+    ...['run', '--rm', '-d', '--name', name, '-p', '127.0.0.1:47633:5432'],
+    ...['-e', 'POSTGRES_PASSWORD=postgres', 'postgres:17-alpine'],
+  ]);
+  if (started.exitCode != 0) {
+    stderr.writeln('Docker did not start a database: ${started.stderr}');
+    return false;
+  }
+  try {
+    // It starts twice: only the second one listens to the network.
+    for (var i = 0; i < 60; i++) {
+      final up = await Process.run('docker', [
+        ...['exec', name, 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres'],
+      ]);
+      if (up.exitCode == 0) break;
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+    return await _cases({'FANTAIL_DB_PORT': '47633'});
+  } finally {
+    await Process.run('docker', ['stop', '-t', '1', name]);
+  }
+}
+
+Future<bool> _cases([Map<String, String>? env]) =>
+    _run('flutter', ['test', '--tags', 'database', 'test/database'], env);
+
+/// The main path in a real, invisible Chrome.
+Future<bool> _browser() async {
+  final folder = Platform.environment['CHROMEWEBDRIVER'];
+  final driver = await Process.start(
+    folder == null ? 'chromedriver' : '$folder/chromedriver',
+    ['--port=4444'],
+  );
+  try {
+    return await _run('flutter', [
+      'drive',
+      '--driver=test_driver/integration_test.dart',
+      '--target=integration_test/main_path_test.dart',
+      ...['-d', 'web-server', '--browser-name=chrome', '--headless'],
+      ...['--browser-dimension=400,850@1', '--release'],
+    ]);
+  } finally {
+    driver.kill();
+  }
 }
 
 /// Things that must never be in this repo, and languages it did not agree to.

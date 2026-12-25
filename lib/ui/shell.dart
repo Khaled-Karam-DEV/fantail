@@ -410,7 +410,7 @@ class DemoFrame extends StatefulWidget {
   });
 
   final Demo demo;
-  final Widget Function(VoidCallback onPhysio, ValueChanged<bool> onBusy)
+  final Widget Function(VoidCallback? onPhysio, ValueChanged<bool> onBusy)
   patient;
   final Widget physio;
   final VoidCallback onAgain;
@@ -433,7 +433,7 @@ class _DemoFrameState extends State<DemoFrame> {
       final patient = KeyedSubtree(
         key: _one,
         child: widget.patient(
-          () => setState(() => _physio = true),
+          both ? null : () => setState(() => _physio = true),
           (b) => setState(() => _busy = b),
         ),
       );
