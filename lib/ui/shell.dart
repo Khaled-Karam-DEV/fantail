@@ -112,6 +112,11 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       case PhysioMe():
         // The patient who had this phone before is not coming back by itself.
         await _p.store.write('me', null);
+        try {
+          await _p.bell?.ring(const [], '', '');
+        } on Object {
+          // A phone without reminders.
+        }
         _physio = PhysioDesk(Clinic(cloud), me);
         // Or signing out would lead back to the door they came through.
         _ask = _Ask.nothing;
@@ -284,9 +289,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
               // It may have worked the last time, and only the answer was lost.
               if (await Clinic(cloud).whoAmI() is! PatientMe) rethrow;
             }
-            _patient?.dispose();
-            _reminder?.dispose();
-            _patient = null;
+            _close();
             await _enter(cloud);
           },
         ),

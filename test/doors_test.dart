@@ -3,6 +3,7 @@ import 'package:fantail/app/store.dart';
 import 'package:fantail/data/clinic.dart';
 import 'package:fantail/data/cloud.dart';
 import 'package:fantail/data/demo_wire.dart';
+import 'package:fantail/data/models.dart';
 import 'package:fantail/data/wire.dart';
 import 'package:fantail/ui/look.dart';
 import 'package:fantail/ui/shell.dart';
@@ -11,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'cases.dart';
 import 'kit.dart';
+import 'pages_test.dart' show FakeBell;
 
 /// Signing in and out, over the clinic of the demo.
 class _Clinic implements Cloud {
@@ -21,6 +23,9 @@ class _Clinic implements Cloud {
   /// The clinic hears the code, but the phone does not hear its yes.
   bool loseCode = false;
   bool up = true;
+
+  /// Nobody answers who this is.
+  bool who = true;
   int finished = 0;
 
   @override
@@ -29,7 +34,7 @@ class _Clinic implements Cloud {
   bool get signedIn => _in != null;
   @override
   Future<Object?> call(String name, Map<String, Object?> args) async {
-    if (!up) throw const NoAnswer();
+    if (!up || !who && name == 'who') throw const NoAnswer();
     final a = await _in!.call(name, args);
     if (name == 'finish_session') finished++;
     if (name == 'use_code' && loseCode) throw const NoAnswer();
@@ -54,6 +59,7 @@ void main() {
   late _Clinic cloud;
 
   late MemoryStore store;
+  late FakeBell bell;
 
   /// [again]: the app is closed and opened, the phone and the clinic stay.
   Future<void> open(WidgetTester t, {bool again = false}) async {
@@ -61,12 +67,13 @@ void main() {
     if (!again) {
       cloud = _Clinic(DemoClinic(clock: () => DateTime.now().toUtc()));
       store = MemoryStore();
+      bell = FakeBell();
     }
     await t.pumpWidget(
       MaterialApp(
         theme: Look.theme,
         home: Shell(
-          Parts(store: store, cloud: cloud),
+          Parts(store: store, cloud: cloud, bell: bell),
           key: UniqueKey(),
         ),
       ),
@@ -235,10 +242,51 @@ void main() {
     final (_, _, code) = await clinic();
     await enter(t, code);
     expect(await store.read('me'), isNotNull);
+    bell.times = [DateTime(2031)];
     cloud._in = null;
     await open(t, again: true);
     await signIn(t);
     expect(find.text('Millrace Physio'), findsOneWidget);
     expect(await store.read('me'), isNull);
+    expect(bell.times, isEmpty);
+  });
+
+  testWidgets('one session with three refused letters is one session', (
+    t,
+  ) async {
+    await open(t);
+    final (ines, rosa, code) = await clinic();
+    await enter(t, code);
+    final plan = (await ines.file(rosa)).plan!;
+    final body = sent(plan.id, items: [[], []]);
+    final id = body['id']! as String;
+    await OwnStore(store, rosa).write('outbox', [
+      for (final l in [
+        Letter.session(body, plan),
+        Letter.hurt(id, const Hurt(1, 0, 0)),
+        Letter.place(id, Place.shoulder),
+      ])
+        {...l.toJson(), 'refused': 'different'},
+    ]);
+    await open(t, again: true);
+    expect(find.textContaining('1 session could not be sent'), findsOneWidget);
+  });
+
+  testWidgets('a new code without an answer can be tried again', (t) async {
+    await open(t);
+    final (ines, rosa, code) = await clinic();
+    await enter(t, code);
+    // Another phone takes over.
+    await Clinic(
+      cloud.clinic.as('other phone', anonymous: true),
+    ).useCode((await ines.newCode(rosa)).code);
+    await open(t, again: true);
+    await tap(t, find.text('Type a new code'));
+    await t.enterText(find.byType(TextField), (await ines.newCode(rosa)).code);
+    cloud.who = false;
+    await tap(t, find.text('Connect'));
+    expect(t.takeException(), isNull);
+    await tap(t, find.text('Connect'));
+    expect(t.takeException(), isNull);
   });
 }

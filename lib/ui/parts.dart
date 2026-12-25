@@ -271,47 +271,64 @@ class Sheet extends StatelessWidget {
   final double top;
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 600),
-      child: Column(
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final below = MediaQuery.paddingOf(context).bottom;
+      final letter = MediaQuery.textScalerOf(context).scale(20);
+      // Large words on a narrow phone need a second line.
+      final line = letter * (letter * 9 > box.maxWidth - 80 ? 2.6 : 1.3);
+      // On a small phone with large text the buttons would cover everything:
+      // there they come after the text.
+      final fixed =
+          actions.isNotEmpty &&
+          actions.length * (max(line, 28) + 36) < box.maxHeight * 0.5;
+      final buttons = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(
-            child: ListView(
-              padding: EdgeInsets.fromLTRB(
-                Look.page,
-                top,
-                Look.page,
-                24 +
-                    (actions.isEmpty
-                        ? MediaQuery.paddingOf(context).bottom
-                        : 0),
-              ),
-              children: children,
-            ),
-          ),
-          if (actions.isNotEmpty)
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                Look.page,
-                8,
-                Look.page,
-                16 + MediaQuery.paddingOf(context).bottom,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final (i, a) in actions.indexed) ...[
-                    if (i > 0) const SizedBox(height: 8),
-                    a,
-                  ],
-                ],
-              ),
-            ),
+          for (final (i, a) in actions.indexed) ...[
+            if (i > 0) const SizedBox(height: 8),
+            a,
+          ],
         ],
-      ),
-    ),
+      );
+      return Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 600),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: ListView(
+                  padding: EdgeInsets.fromLTRB(
+                    Look.page,
+                    top,
+                    Look.page,
+                    24 + (fixed ? 0 : below),
+                  ),
+                  children: [
+                    ...children,
+                    if (!fixed && actions.isNotEmpty) ...[
+                      const SizedBox(height: 20),
+                      buttons,
+                    ],
+                  ],
+                ),
+              ),
+              if (fixed)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    Look.page,
+                    8,
+                    Look.page,
+                    16 + below,
+                  ),
+                  child: buttons,
+                ),
+            ],
+          ),
+        ),
+      );
+    },
   );
 }
 

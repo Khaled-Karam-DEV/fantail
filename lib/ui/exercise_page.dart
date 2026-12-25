@@ -362,7 +362,13 @@ class _ExercisePageState extends State<ExercisePage>
 
   Future<void> _leave() async {
     final run = _run!;
-    if (!run.over) await run.finish();
+    if (!run.over) {
+      // Without a camera nobody has moved, and there is nothing to say.
+      final blind = run.closed != null && run.doing.empty;
+      await run.finish();
+      // Whoever stops because of pain can still say so on the next page.
+      if (!blind) return;
+    }
     if (mounted) widget.onClose();
   }
 

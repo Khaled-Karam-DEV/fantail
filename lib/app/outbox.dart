@@ -84,6 +84,9 @@ class Outbox {
   static const _key = 'outbox';
 
   final _letters = <Letter>[];
+
+  /// Written by another version of the app. Kept, in case it comes back.
+  final _unread = <Object?>[];
   final _arrived = <String>{};
 
   /// The last try got no answer.
@@ -127,7 +130,15 @@ class Outbox {
   Future<void> open() async {
     final json = await _store.read(_key);
     if (json is! List) return;
-    _letters.insertAll(0, listOf(json, Letter.read));
+    final read = <Letter>[];
+    for (final j in json) {
+      try {
+        read.add(Letter.read((j as Map).cast()));
+      } on Object {
+        _unread.add(j);
+      }
+    }
+    _letters.insertAll(0, read);
     for (final l in _letters) {
       // Another phone had taken over. This one may have a new code by now.
       if (l.refused == Refusal.notYours) l.refused = null;
@@ -186,9 +197,17 @@ class Outbox {
     }
   }
 
+  /// Tries once more to write what is only in the memory.
+  Future<void> keep() async {
+    if (unsafe) await _save();
+  }
+
   Future<void> _save() async {
     try {
-      await _store.write(_key, [for (final l in _letters) l.toJson()]);
+      await _store.write(_key, [
+        ..._unread,
+        for (final l in _letters) l.toJson(),
+      ]);
       unsafe = false;
     } on Object {
       unsafe = _letters.isNotEmpty;

@@ -33,6 +33,13 @@ class PatientDesk extends ChangeNotifier {
   /// The clinic has them, but the copy here is older.
   final _fresh = <String, Session>{};
 
+  /// Which question to the clinic was the last, and which one is answered.
+  int _asked = 0, _answered = 0;
+
+  /// Finished, but the full phone could not write it into the outbox. Its
+  /// movements are still on the disk as a session that was cut off.
+  String? _left;
+
   /// The newest answer did not arrive. What is shown is an older copy.
   bool stale = false;
 
@@ -60,27 +67,34 @@ class PatientDesk extends ChangeNotifier {
       if (cut is Map) {
         final d = Doing.read(cut.cast());
         if (!d.empty || d.over) await _post(d, d.last);
+        _left = outbox.unsafe ? d.id : null;
       }
     } on Object {
       // As above.
     }
-    await _keep('doing', null);
+    if (_left == null) await _keep('doing', null);
     _changed();
     unawaited(outbox.send());
     await refresh();
   }
 
   Future<void> refresh() async {
+    final turn = ++_asked;
+    // What arrives from here on may be missing in the answer.
+    final before = {..._fresh};
     try {
       final f = await clinic.file(me.id);
-      if (_closed) return;
+      // A slow answer must not cover a newer one.
+      if (_closed || turn < _answered) return;
+      _answered = turn;
       _file = f;
       stale = out = false;
       for (final s in f.sessions) {
-        _fresh.remove(s.id);
+        if (identical(_fresh[s.id], before[s.id])) _fresh.remove(s.id);
       }
       await _keep('file', _copy!.toJson());
     } on NoAnswer {
+      if (turn < _answered) return;
       stale = true;
     } on Refused {
       out = true;
@@ -99,6 +113,10 @@ class PatientDesk extends ChangeNotifier {
 
   void _arrived(Letter l) {
     if (l.body != null) {
+      if (_left == l.session) {
+        _left = null;
+        unawaited(_keep('doing', null));
+      }
       _fresh[l.session] = _local(l);
     } else {
       final s = _copy?.sessions.where((s) => s.id == l.session).firstOrNull;
@@ -175,6 +193,9 @@ class PatientDesk extends ChangeNotifier {
 
   void start() {
     if (doing != null && !doing!.over) return;
+    // The next one is written over what is left of the last one.
+    unawaited(outbox.keep());
+    _left = null;
     doing = Doing(_file!.plan!, clock());
   }
 
@@ -200,7 +221,11 @@ class PatientDesk extends ChangeNotifier {
     }
     d.finish(clock(), hurt: hurt);
     await _post(d, clock());
-    await _keep('doing', null);
+    if (outbox.trip(d.id) != Trip.arrived && outbox.unsafe) {
+      _left = d.id;
+    } else {
+      await _keep('doing', null);
+    }
     _changed();
   }
 

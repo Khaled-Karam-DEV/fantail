@@ -126,7 +126,11 @@ class TodayPage extends StatelessWidget {
   );
 
   List<Widget> _waiting(String who) {
-    final n = desk.outbox.sessionsWaiting, no = desk.outbox.refused.length;
+    final n = desk.outbox.sessionsWaiting,
+        // A session, its pain and its place can each be refused.
+        no = {
+          for (final l in desk.outbox.refused) l.session,
+        }.length;
     return [
       if (n > 0) ...[
         Note(

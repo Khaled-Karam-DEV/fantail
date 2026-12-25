@@ -34,12 +34,19 @@ class Line implements Wire {
   String? only;
   final asked = <String>[];
 
+  /// The next answer about the patient comes when this is done.
+  Completer<void>? late;
+
   @override
   Future<Object?> call(String name, Json args) async {
     asked.add(name);
     if (!up || only != null && only != name) throw const NoAnswer();
     final a = await wire.call(name, args);
     if (loseAnswers) throw const NoAnswer();
+    if (late case final l? when name == 'patient_file') {
+      late = null;
+      await l.future;
+    }
     return a;
   }
 }
@@ -53,7 +60,8 @@ class Full extends MemoryStore {
   @override
   Future<void> writeText(String key, String? value) async {
     await slow?.future;
-    if (full) throw StateError('no space left');
+    // Throwing something away always works.
+    if (full && value != null) throw StateError('no space left');
     return super.writeText(key, value);
   }
 }
@@ -400,11 +408,111 @@ void main() {
       tripWords(d.outbox, id, 'Ines', pain: true),
       contains('too full to keep it'),
     );
+    await settle();
     line.up = true;
     await d.outbox.send();
     await settle();
     expect((await kept()).single.hurt!.degrees, 84);
     expect(d.outbox.unsafe, isFalse);
+  });
+
+  test('closed on a full phone, the movements are still there', () async {
+    final full = store = Full();
+    final d = await desk();
+    await doAll(d);
+    full.full = true;
+    line.up = false;
+    await d.finish();
+    close(d);
+    // Still full at the next start, and closed once more.
+    close(await desk());
+    full.full = false;
+    line.up = true;
+    final again = await desk();
+    await settle();
+    expect((await kept()).single.id, d.doing!.id);
+    expect(await store.read('doing'), isNull);
+    expect(again.outbox.waiting, isEmpty);
+  });
+
+  test('what a full phone kept goes away when the clinic has it', () async {
+    final full = store = Full();
+    final d = await desk();
+    await doAll(d);
+    full.full = true;
+    line.up = false;
+    await d.finish();
+    full.full = false;
+    expect(await store.read('doing'), isNotNull);
+    line.up = true;
+    await d.outbox.send();
+    await settle();
+    expect(await store.read('doing'), isNull);
+    // The next session is not touched by it.
+    d.start();
+    await d.add(good);
+    await settle();
+    expect(await store.read('doing'), isNotNull);
+  });
+
+  test('a letter that can’t be read does not hide the others', () async {
+    final d = await desk();
+    line.up = false;
+    await doAll(d);
+    await d.finish();
+    close(d);
+    const strange = {'session': 7};
+    final box = await store.read('outbox') as List;
+    await store.write('outbox', [strange, ...box]);
+    line.up = true;
+    await desk();
+    await settle();
+    expect(await kept(), hasLength(1));
+    expect(await store.read('outbox'), [strange]);
+  });
+
+  test('a slow answer does not cover a newer one', () async {
+    final d = await desk();
+    await doAll(d);
+    await d.finish();
+    await settle();
+    final slow = line.late = Completer();
+    final old = d.refresh();
+    await settle();
+    await d.hurtAfter(d.doing!, const Hurt(1, 1, 84));
+    await settle();
+    expect(d.file!.sessions.single.hurt?.degrees, 84);
+    slow.complete();
+    await old;
+    expect(d.file!.sessions.single.hurt?.degrees, 84);
+  });
+
+  test('an answer from before does not take away what came after', () async {
+    final d = await desk();
+    await doAll(d);
+    await d.finish();
+    await settle();
+    final slow = line.late = Completer();
+    final old = d.refresh();
+    await settle();
+    line.only = 'say_hurt';
+    await d.hurtAfter(d.doing!, const Hurt(1, 1, 84));
+    await settle();
+    slow.complete();
+    await old;
+    expect(d.file!.sessions.single.hurt?.degrees, 84);
+  });
+
+  test('a pain that waits is not called received', () async {
+    final d = await desk();
+    await doAll(d);
+    await d.finish();
+    await settle();
+    expect(d.outbox.trip(d.doing!.id), Trip.arrived);
+    line.up = false;
+    await d.hurtAfter(d.doing!, const Hurt(1, 1, 84));
+    await settle();
+    expect(d.outbox.trip(d.doing!.id), Trip.waiting);
   });
 
   test('nothing goes out before it is written down', () async {
