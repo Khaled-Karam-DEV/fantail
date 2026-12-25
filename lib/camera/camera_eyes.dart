@@ -16,10 +16,15 @@ class CameraEyes implements Eyes {
   Tracker? _tracker;
   bool _closed = false;
   bool _busy = false;
-  final _watch = Stopwatch();
 
   @override
-  Future<void> open(void Function(int ms, Body? body) seen) async {
+  bool get stays => true;
+
+  @override
+  Future<void> open(
+    Stopwatch watch,
+    void Function(int ms, Body? body) seen,
+  ) async {
     try {
       // The turning below is right for a phone that stands upright.
       await SystemChrome.setPreferredOrientations([
@@ -44,8 +49,9 @@ class CameraEyes implements Eyes {
       );
       _tracker = await Tracker.open(Uint8List.sublistView(model));
       if (_closed) return await _free();
-      _watch.start();
-      await camera.startImageStream((i) => _look(i, front, seen));
+      await camera.startImageStream(
+        (i) => _look(i, front, watch.elapsedMilliseconds, seen),
+      );
     } on CameraException catch (e) {
       await close();
       throw EyesClosed(
@@ -65,12 +71,12 @@ class CameraEyes implements Eyes {
   Future<void> _look(
     CameraImage i,
     CameraDescription camera,
+    int ms,
     void Function(int, Body?) seen,
   ) async {
     // While the model works, the pictures in between are dropped.
     if (_busy || _closed || i.planes.length < 3) return;
     _busy = true;
-    final ms = _watch.elapsedMilliseconds;
     try {
       final [y, u, v, ...] = i.planes;
       final shot = Shot(

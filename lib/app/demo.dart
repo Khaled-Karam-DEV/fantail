@@ -1,8 +1,6 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'package:clock/clock.dart';
-
 import '../data/clinic.dart';
 import '../data/demo_wire.dart';
 import '../data/models.dart';
@@ -104,7 +102,6 @@ class DemoEyes implements Eyes {
   /// Goes on without being asked, so that a visitor can just watch.
   final bool byItself;
   final Performer _person;
-  final _watch = clock.stopwatch();
   Timer? _timer;
   int _turn = 0;
 
@@ -129,11 +126,17 @@ class DemoEyes implements Eyes {
   }
 
   @override
-  Future<void> open(void Function(int ms, Body? body) seen) async {
-    _watch.start();
+  bool get stays => false;
+
+  @override
+  Future<void> open(
+    Stopwatch watch,
+    void Function(int ms, Body? body) seen,
+  ) async {
+    final from = watch.elapsedMilliseconds;
     _timer = Timer.periodic(const Duration(milliseconds: 33), (_) {
-      final ms = _watch.elapsedMilliseconds;
-      if (byItself && _person.idle && ms > 1200) {
+      final ms = watch.elapsedMilliseconds;
+      if (byItself && _person.idle && ms > from + 1200) {
         _person.add(_story[_turn++ % _story.length]);
       }
       final body = _person.at(ms);
@@ -145,7 +148,6 @@ class DemoEyes implements Eyes {
   @override
   Future<void> close() async {
     _timer?.cancel();
-    _watch.stop();
   }
 }
 

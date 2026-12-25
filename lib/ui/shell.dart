@@ -22,6 +22,7 @@ import 'parts.dart';
 import 'patient_pages.dart';
 import 'physio_pages.dart';
 import 'start_page.dart';
+import 'words.dart';
 
 /// What the app gets from the phone. The tests give it something else.
 class Parts {
@@ -165,7 +166,10 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   Future<void> _endDemo({bool again = false}) async {
     final demo = _demo!..onChange = null;
     _close();
-    setState(() => _demo = null);
+    setState(() {
+      _demo = null;
+      _you = false;
+    });
     if (again) {
       await demo.startAgain();
       await _startDemo();
@@ -205,7 +209,10 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  Gear get _gear => _demo != null
+  /// The visitor of the demo stands in front of the phone, instead of Rosa.
+  bool _you = false;
+
+  Gear get _gear => _demo != null && !_you
       ? Gear(
           eyes: DemoEyes.new,
           voice: _p.voice,
@@ -235,6 +242,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           onBusy: onBusy,
         ),
         physio: PageStack(child: PatientsPage(desk: _physio!)),
+        you: _you,
+        onYou: _p.camera == null ? null : (v) => setState(() => _you = v),
         onAgain: () => _endDemo(again: true),
         onLeave: _endDemo,
       );
@@ -292,6 +301,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       ),
       _ => StartPage(
         onDemo: _startDemo,
+        note: _p.camera == null ? cameraIsInTheApp : null,
         onCode: cloud == null ? null : () => setState(() => _ask = _Ask.code),
         onPhysio: cloud == null
             ? null
@@ -305,8 +315,12 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
 class NoEyes implements Eyes {
   const NoEyes();
   @override
-  Future<void> open(void Function(int ms, Body? body) seen) async =>
-      throw const EyesClosed(WhyClosed.notHere);
+  bool get stays => true;
+  @override
+  Future<void> open(
+    Stopwatch watch,
+    void Function(int ms, Body? body) seen,
+  ) async => throw const EyesClosed(WhyClosed.notHere);
   @override
   Future<void> close() async {}
 }
@@ -404,6 +418,8 @@ class DemoFrame extends StatefulWidget {
     required this.demo,
     required this.patient,
     required this.physio,
+    required this.you,
+    required this.onYou,
     required this.onAgain,
     required this.onLeave,
     super.key,
@@ -413,6 +429,10 @@ class DemoFrame extends StatefulWidget {
   final Widget Function(VoidCallback? onPhysio, ValueChanged<bool> onBusy)
   patient;
   final Widget physio;
+
+  /// The camera counts the visitor. [onYou] is null where there is no camera.
+  final bool you;
+  final ValueChanged<bool>? onYou;
   final VoidCallback onAgain;
   final VoidCallback onLeave;
 
@@ -546,62 +566,89 @@ class _DemoFrameState extends State<DemoFrame> {
     );
   }
 
-  void _more() => showModalBottomSheet<void>(
-    context: context,
-    backgroundColor: Look.straw,
-    isScrollControlled: true,
-    constraints: const BoxConstraints(maxWidth: 600),
-    builder: (sheet) => StatefulBuilder(
-      builder: (_, set) => SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(Look.page),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text('A demo', style: Look.title),
-              const SizedBox(height: 8),
-              const Text(
-                'The clinic and everybody in it are invented. Rosa moves from '
-                'prepared movements, and they are counted by the same code '
-                'that counts the camera. Everything stays on this device.',
-                style: Look.body,
+  Widget _switch(
+    String title,
+    String text,
+    bool on,
+    ValueChanged<bool> onChanged,
+  ) => SwitchListTile(
+    contentPadding: EdgeInsets.zero,
+    title: Text(title, style: Look.head),
+    subtitle: Text(text, style: Look.small),
+    activeThumbColor: Look.paper,
+    activeTrackColor: Look.teal,
+    inactiveThumbColor: Look.ink,
+    inactiveTrackColor: Look.strawDeep,
+    value: on,
+    onChanged: onChanged,
+  );
+
+  void _more() {
+    var you = widget.you;
+    unawaited(
+      showModalBottomSheet<void>(
+        context: context,
+        backgroundColor: Look.straw,
+        isScrollControlled: true,
+        constraints: const BoxConstraints(maxWidth: 600),
+        builder: (sheet) => StatefulBuilder(
+          builder: (_, set) => SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(Look.page),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text('A demo', style: Look.title),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'The clinic and everybody in it are invented. Rosa moves from '
+                    'prepared movements, and they are counted by the same code '
+                    'that counts the camera. Everything stays on this device.',
+                    style: Look.body,
+                  ),
+                  const SizedBox(height: 8),
+                  if (widget.onYou case final on?)
+                    _switch(
+                      'Count me',
+                      'Your own camera instead of Rosa. No picture is saved or '
+                          'sent',
+                      you,
+                      (v) {
+                        set(() => you = v);
+                        on(v);
+                      },
+                    )
+                  else
+                    const Text(cameraIsInTheApp, style: Look.body),
+                  _switch(
+                    'Rosa has signal',
+                    'Turn it off, finish a session, and turn it on again',
+                    widget.demo.signal,
+                    (v) => set(() => widget.demo.signal = v),
+                  ),
+                  const SizedBox(height: 12),
+                  CardButton(
+                    'Start the demo again',
+                    onTap: () {
+                      Navigator.of(sheet).pop();
+                      widget.onAgain();
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  CardButton.light(
+                    'Leave the demo',
+                    onTap: () {
+                      Navigator.of(sheet).pop();
+                      widget.onLeave();
+                    },
+                  ),
+                ],
               ),
-              const SizedBox(height: 8),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Rosa has signal', style: Look.head),
-                subtitle: const Text(
-                  'Turn it off, finish a session, and turn it on again',
-                  style: Look.small,
-                ),
-                activeThumbColor: Look.paper,
-                activeTrackColor: Look.teal,
-                inactiveThumbColor: Look.ink,
-                inactiveTrackColor: Look.strawDeep,
-                value: widget.demo.signal,
-                onChanged: (v) => set(() => widget.demo.signal = v),
-              ),
-              const SizedBox(height: 12),
-              CardButton(
-                'Start the demo again',
-                onTap: () {
-                  Navigator.of(sheet).pop();
-                  widget.onAgain();
-                },
-              ),
-              const SizedBox(height: 8),
-              CardButton.light(
-                'Leave the demo',
-                onTap: () {
-                  Navigator.of(sheet).pop();
-                  widget.onLeave();
-                },
-              ),
-            ],
+            ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }

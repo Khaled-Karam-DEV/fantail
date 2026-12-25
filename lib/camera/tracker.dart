@@ -14,6 +14,7 @@ class Tracker {
   final Isolate _isolate;
   final SendPort _to;
   final StreamIterator<Object?> _answers;
+  Future<Object?>? _asked;
   bool _closed = false;
 
   static Future<Tracker> open(Uint8List model) async {
@@ -33,17 +34,20 @@ class Tracker {
   Future<List<double>?> look(Shot s) async {
     if (_closed) return null;
     _to.send(s);
-    if (!await _answers.moveNext()) return null;
-    return _answers.current as List<double>?;
+    return await (_asked = _answer()) as List<double>?;
   }
+
+  Future<Object?> _answer() async =>
+      await _answers.moveNext() ? _answers.current : null;
 
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
     _to.send(null);
-    // It says goodbye after it has freed the model.
+    // The picture it is looking at comes first. Then it says goodbye, after it
+    // has freed the model.
     await Future.any([
-      _answers.moveNext(),
+      (_asked ?? Future<void>.value()).then((_) => _answer()),
       Future<void>.delayed(const Duration(seconds: 1)),
     ]);
     await _answers.cancel();

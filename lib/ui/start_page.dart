@@ -16,6 +16,7 @@ class StartPage extends StatefulWidget {
     required this.onDemo,
     this.onCode,
     this.onPhysio,
+    this.note,
     super.key,
   });
 
@@ -24,6 +25,9 @@ class StartPage extends StatefulWidget {
   /// Null when the app was built without a clinic behind it.
   final VoidCallback? onCode;
   final VoidCallback? onPhysio;
+
+  /// What this version can't do.
+  final String? note;
 
   @override
   State<StartPage> createState() => _StartPageState();
@@ -118,6 +122,10 @@ class _StartPageState extends State<StartPage>
                 CardButton.light('I am a physio', onTap: widget.onPhysio),
               ] else
                 CardButton('Try it, no sign-up', onTap: widget.onDemo),
+              if (widget.note case final note?) ...[
+                const SizedBox(height: 8),
+                Text(note, style: Look.small),
+              ],
             ],
           ),
         ),

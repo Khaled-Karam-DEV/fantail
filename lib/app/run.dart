@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 
 import '../data/models.dart';
@@ -28,7 +29,9 @@ class Run extends ChangeNotifier {
 
   late Counter _counter;
   Eyes? _open;
+  bool _seeing = false; // they are open, and nobody closes them
   int _turn = 0; // which opening of the eyes is the valid one
+  final _watch = clock.stopwatch()..start();
   Timer? _next;
 
   /// The newest body that was seen, for drawing.
@@ -66,22 +69,28 @@ class Run extends ChangeNotifier {
     reading = const Reading();
     line = item.exercise.setup;
     _speak('${item.exercise.title}. ${item.sideText}. ${item.exercise.setup}');
-    unawaited(look());
+    // The camera stays open from one exercise to the next.
+    if (!(_seeing && _open!.stays)) unawaited(look());
   }
 
   /// Opens the eyes, also again after the person allowed the camera.
   Future<void> look() async {
     final turn = ++_turn;
+    _seeing = false;
     closed = null;
     paused = false;
     await _open?.close();
     if (turn != _turn || over) return;
     final e = _open = eyes(item);
     try {
-      await e.open((ms, b) {
+      await e.open(_watch, (ms, b) {
         if (turn == _turn) _see(ms, b);
       });
-      if (turn != _turn) await e.close();
+      if (turn != _turn) {
+        await e.close();
+      } else {
+        _seeing = true;
+      }
     } on EyesClosed catch (x) {
       if (turn == _turn) closed = x.why;
     }
@@ -93,6 +102,7 @@ class Run extends ChangeNotifier {
     if (over || paused) return;
     paused = true;
     _turn++;
+    _seeing = false;
     voice.stop();
     await _open?.close();
     _changed();

@@ -150,3 +150,7 @@ String hurtWords(Session s) {
 const promise =
     'Fantail counts and shows movement. It does not diagnose or treat, and it '
     'does not replace your physio.';
+
+/// Said on the web, before anybody looks for a camera.
+const cameraIsInTheApp =
+    'This is the demo. Counting you with a camera works in the Android app.';
