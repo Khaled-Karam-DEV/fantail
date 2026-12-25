@@ -208,6 +208,21 @@ void main() {
             'authenticated $f',
         },
       );
+      // Also one that somebody adds later, until it is granted.
+      for (final schema in ['public', 'app']) {
+        await db.execute(
+          'create function $schema.added_later() returns int language sql as '
+          r'$$select 1$$',
+        );
+        final later = await db.execute(
+          '''
+        select r.rolname from pg_roles r
+         where r.rolname in ('anon', 'authenticated')
+           and has_function_privilege(r.oid, '$schema.added_later()', 'execute')''',
+        );
+        await db.execute('drop function $schema.added_later()');
+        expect(later, isEmpty, reason: schema);
+      }
       final paths = await db.execute('''
       select proname from pg_proc
        where pronamespace in ('public'::regnamespace, 'app'::regnamespace)

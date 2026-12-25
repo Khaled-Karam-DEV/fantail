@@ -575,7 +575,9 @@ revoke all on all tables in schema public from anon, authenticated;
 revoke all on all functions in schema public from public, anon, authenticated;
 revoke all on all functions in schema app from public, anon, authenticated;
 alter default privileges in schema public revoke all on tables from anon, authenticated;
-alter default privileges in schema public revoke all on functions from public, anon, authenticated;
+alter default privileges in schema public revoke all on functions from anon, authenticated;
+-- Everybody's right to call a new function can't be taken away for one schema only.
+alter default privileges revoke execute on functions from public;
 
 grant select on public.exercise_rules, public.physios, public.plans, public.plan_items,
   public.sessions, public.session_items, public.hurts to authenticated;

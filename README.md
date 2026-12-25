@@ -27,9 +27,9 @@ It counts and shows movement. It does not diagnose or treat, and it is not a med
 - **"It hurts"** is always on the screen. One tap stops the exercise, and the physio sees which movement it was, how far it went, and where it hurt.
 - **The physio** writes the plan, gives the patient a code for their phone, and sees each week: which days were done, how far each movement went, and any pain first.
 - **Can't see you?** If a part of the body is out of the picture, the counting stops and says which part.
-- **No video is saved or sent.** The pictures are read on the phone and thrown away. Only numbers go to the clinic.
+- **No video is saved or sent.** The pictures are read on the phone and thrown away. The clinic gets the patient's name, what was done and when, how far each movement went, and where it hurt. Never a picture.
 - **No signal?** The session is kept on the phone and sent later. Sending it twice changes nothing.
-- **Reminders** come from the phone itself, on the days of the plan.
+- **Reminders** come from the phone itself, on the days of the plan. They are set four weeks ahead each time the app is opened.
 - **A demo without a camera or sign-up.** Rosa, an invented patient, moves from prepared movements. The code that counts them is the code that counts the camera.
 
 ## Run it
@@ -56,7 +56,13 @@ flutter run --dart-define-from-file=.env
 
 From an Android emulator this computer is `http://10.0.2.2:47651`. Both values are public, a service key belongs nowhere in here.
 
-A clinic of your own needs a Supabase project with the migration, **anonymous sign-ins switched on** (patients have no name and no password, their code connects the phone) and confirmed e-mails for physios. The app has no page to sign up as a physio: make that account in Supabase. The first sign-in asks for the clinic's name.
+A clinic of your own needs a Supabase project with:
+
+- the migration: `npx supabase login`, `npx supabase link`, then `npx supabase db push --remote`. Do not push `config.toml`, it is for this computer
+- **anonymous sign-ins switched on**. Patients sign in without an e-mail or a password, their code connects the phone. Supabase advises a captcha against masses of such sign-ins. This app can't answer one yet, so with it switched on nobody could sign in
+- confirmed e-mails for physios. The app has no page to sign up as one, so make the account in Supabase. The first sign-in asks for the clinic's name
+
+The publishable key is public, so anybody who has it can also sign up by e-mail and open a clinic of their own. They see nobody else's patients.
 
 ## The database
 
@@ -65,7 +71,7 @@ One migration in `supabase/migrations`. The app cannot write to any table. It ca
 - A finished session keeps its own copy of what was asked. It stays the same when the plan changes later.
 - Each session has an id made on the phone, so the same one sent twice, or by two requests at once, is there once.
 - A patient reads only their own file, a physio only their own patients.
-- A code works once, for seven days. Wrong codes are limited, and so are sessions: thirty a day for one patient, the rest is taken later.
+- A code works once, for seven days. Wrong codes are limited, and so are sessions: thirty a day for one patient, sixty when it hurts. The rest is taken later.
 - Deleting a patient deletes everything the clinic has about them. The copy on their own phone goes the next time it is opened with signal.
 
 ## Tests
@@ -89,13 +95,14 @@ The counting is tested with good, half, fast, slow and shaky movements, and with
 - Somebody who stands almost on the same spot as the patient can be mistaken for them.
 - Speed was measured on an emulator, not on a real phone. A phone that is too slow to count is told so, and nothing is counted.
 - A voice counts along. The code calls the phone's own voice; nobody has listened to it on a real phone yet.
-- The web version is the demo only. The camera counting is not in it.
+- The web version is the demo only. The camera counting is not in it. Built with keys it also shows the doors to the real side, but nobody tested those in a browser.
 - The web version brings its own font, which has Latin letters. Names in other alphabets show as boxes there. On Android they are right.
 - The physio gets no push message. Pain is at the top of their list when they open the app.
 - One physio for each account. A clinic where two share patients would need more.
 - The clinic and everybody in it are invented.
 - A release build is signed with the debug key of the computer that made it. That is for trying out, not for a store, and a build from another computer does not install over it.
-- The real side was run on a local Supabase only. Nothing is hosted.
+- The real side was run on a local Supabase only. Nothing is hosted, and there is no app file to download here: to try it, build it.
+- The code has no licence yet. You can read it and try it; to use it in something of your own, ask first.
 
 ## Other people's work
 

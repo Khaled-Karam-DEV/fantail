@@ -19,6 +19,7 @@ site_url = "http://127.0.0.1:47654"
 enable_anonymous_sign_ins = true
 
 [auth.email]
+# For this computer only. A real clinic needs confirmed e-mails.
 enable_confirmations = false
 
 # The app needs none of these.
