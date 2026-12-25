@@ -454,6 +454,18 @@ void main() {
     // The same session from an earlier try, before the pain was said.
     await u.rosa.finish({...d.doing!.sent!, 'hurt': null});
     line.up = true;
+    // The signal goes again before the pain is through.
+    line.only = 'finish_session';
+    await d.outbox.send();
+    final shown = d.file!.sessions.firstWhere((s) => s.id == d.doing!.id);
+    expect(shown.hurt, isNotNull);
+    expect(d.outbox.trip(shown.id), Trip.waiting);
+    // The copy of what the clinic has does not say that it has the pain.
+    final copy = PatientFile.read(
+      (jsonDecode(store.data['file']!) as Map).cast(),
+    ).sessions.firstWhere((s) => s.id == shown.id);
+    expect(copy.hurt, isNull);
+    line.only = null;
     await d.outbox.send();
     await settle();
     expect(d.outbox.refused, isEmpty);

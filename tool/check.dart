@@ -10,7 +10,14 @@ final _parts = <String, Future<bool> Function()>{
     'format',
     '--output=none',
     '--set-exit-if-changed',
-    for (final d in ['lib', 'test', 'tool', 'integration_test', 'test_driver'])
+    for (final d in [
+      'film',
+      'lib',
+      'test',
+      'tool',
+      'integration_test',
+      'test_driver',
+    ])
       if (Directory(d).existsSync()) d,
   ]),
   'analyze': () => _run('flutter', ['analyze']),

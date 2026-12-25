@@ -2,6 +2,12 @@
 
 Home exercises for small physiotherapy clinics: the physio sends a plan, the patient does it in front of the phone, and the camera counts each full movement.
 
+[![The film: a paper fan opens with each movement that counts](media/preview.webp)](media/fantail.mp4)
+
+*Press it for the whole film, 32 seconds with sound.*
+
+![Fantail: home exercises, counted by the phone](media/cover.png)
+
 It counts and shows movement. It does not diagnose or treat, and it is not a medical device.
 
 ## At a glance
@@ -72,6 +78,8 @@ flutter test integration_test -d <device>   # the main path on Android
 ```
 
 The counting is tested with good, half, fast, slow and shaky movements, and with the readings of a real person from a video. The demo keeps its rules in Dart and the real side keeps them in SQL, so one list of cases runs against both.
+
+`film/shoot.dart` films the real app frame by frame, out of a widget test.
 
 ## Good to know
 

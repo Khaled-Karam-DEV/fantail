@@ -217,6 +217,7 @@ class Outbox {
         } else if (e.why == Refusal.different && l.body?['hurt'] != null) {
           // An earlier try without the pain got there after all, too late to
           // answer. The clinic lacks only the pain.
+          onArrived?.call(Letter.session({...l.body!, 'hurt': null}, l.plan));
           _letters[_letters.indexOf(l)] = Letter.hurt(
             l.session,
             Hurt.read((l.body!['hurt']! as Map).cast()),
