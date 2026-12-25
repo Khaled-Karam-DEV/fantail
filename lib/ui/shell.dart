@@ -111,6 +111,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         await _bePatient(cloud, me);
       case PhysioMe():
         _physio = PhysioDesk(Clinic(cloud), me);
+        // Or signing out would lead back to the door they came through.
+        _ask = _Ask.nothing;
         unawaited(_physio!.refresh());
       case Stranger():
         _ask = _ask == _Ask.signIn ? _Ask.clinic : _Ask.nothing;
@@ -228,6 +230,17 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           settings: _p.settings,
         );
 
+  Widget _door({
+    required VoidCallback onBack,
+    required Widget Function(VoidCallback back) page,
+  }) => PopScope(
+    canPop: false,
+    onPopInvokedWithResult: (popped, _) => popped ? null : onBack(),
+    child: page(onBack),
+  );
+
+  void _toStart() => setState(() => _ask = _Ask.nothing);
+
   @override
   Widget build(BuildContext context) {
     final cloud = _p.cloud;
@@ -250,16 +263,19 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       );
     }
     if (_ask == _Ask.code && cloud != null) {
-      return CodePage(
-        onBack: () => setState(() => _ask = _Ask.nothing),
-        onCode: (code) async {
-          await cloud.beNobody();
-          await Clinic(cloud).useCode(code);
-          _patient?.dispose();
-          _reminder?.dispose();
-          _patient = null;
-          await _enter(cloud);
-        },
+      return _door(
+        onBack: _toStart,
+        page: (back) => CodePage(
+          onBack: back,
+          onCode: (code) async {
+            await cloud.beNobody();
+            await Clinic(cloud).useCode(code);
+            _patient?.dispose();
+            _reminder?.dispose();
+            _patient = null;
+            await _enter(cloud);
+          },
+        ),
       );
     }
     if (_patient case final desk?) {
@@ -282,23 +298,29 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       );
     }
     return switch (_ask) {
-      _Ask.signIn => SignInPage(
-        onBack: () => setState(() => _ask = _Ask.nothing),
-        onSignIn: (email, password) async {
-          if (!await cloud!.signIn(email, password)) return false;
-          await _enter(cloud);
-          return true;
-        },
+      _Ask.signIn => _door(
+        onBack: _toStart,
+        page: (back) => SignInPage(
+          onBack: back,
+          onSignIn: (email, password) async {
+            if (!await cloud!.signIn(email, password)) return false;
+            await _enter(cloud);
+            return true;
+          },
+        ),
       ),
-      _Ask.clinic => ClinicPage(
+      _Ask.clinic => _door(
         onBack: () async {
           await cloud!.signOut();
-          setState(() => _ask = _Ask.nothing);
+          _toStart();
         },
-        onOpen: (name, clinic) async {
-          await Clinic(cloud!).openClinic(name, clinic, await _p.zone());
-          await _enter(cloud);
-        },
+        page: (back) => ClinicPage(
+          onBack: back,
+          onOpen: (name, clinic) async {
+            await Clinic(cloud!).openClinic(name, clinic, await _p.zone());
+            await _enter(cloud);
+          },
+        ),
       ),
       _ => StartPage(
         onDemo: _startDemo,

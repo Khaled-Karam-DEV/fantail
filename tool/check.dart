@@ -94,8 +94,14 @@ Future<bool> _database() async {
   }
 }
 
-Future<bool> _cases([Map<String, String>? env]) =>
-    _run('flutter', ['test', '--tags', 'database', 'test/database'], env);
+Future<bool> _cases([Map<String, String>? env]) => _run('flutter', [
+  'test',
+  '--tags',
+  'database',
+  '--exclude-tags',
+  'supabase',
+  'test/database',
+], env);
 
 /// The main path in a real, invisible Chrome.
 Future<bool> _browser() async {

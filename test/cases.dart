@@ -202,10 +202,11 @@ void cases(Future<World> Function() fresh) {
     });
     test('sending the same form twice is one version', () async {
       final u = await usual(w);
+      final id = newId();
       for (var i = 0; i < 2; i++) {
         await u.ines.sendPlan(
           u.id,
-          id: '7f1d7f0e-0000-4000-8000-0000000000aa',
+          id: id,
           base: 1,
           weekdays: [1],
           note: '',
