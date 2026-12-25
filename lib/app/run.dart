@@ -92,7 +92,10 @@ class Run extends ChangeNotifier {
         _seeing = true;
       }
     } on EyesClosed catch (x) {
-      if (turn == _turn) closed = x.why;
+      if (turn == _turn) {
+        closed = x.why;
+        line = '';
+      }
     }
     _changed();
   }
@@ -103,6 +106,7 @@ class Run extends ChangeNotifier {
     paused = true;
     _turn++;
     _seeing = false;
+    line = '';
     voice.stop();
     await _open?.close();
     _changed();

@@ -107,7 +107,7 @@ Future<bool> _browser() async {
       '--driver=test_driver/integration_test.dart',
       '--target=integration_test/main_path_test.dart',
       ...['-d', 'web-server', '--browser-name=chrome', '--headless'],
-      ...['--browser-dimension=400,850@1', '--release'],
+      ...['--browser-dimension=400,850@1', '--profile'],
     ]);
   } finally {
     driver.kill();

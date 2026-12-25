@@ -105,6 +105,7 @@ class DemoEyes implements Eyes {
   Timer? _timer;
   int _turn = 0;
 
+  static const _step = 33; // ms between two pictures
   static const _story = [
     Clip.good,
     Clip.good,
@@ -134,14 +135,21 @@ class DemoEyes implements Eyes {
     void Function(int ms, Body? body) seen,
   ) async {
     final from = watch.elapsedMilliseconds;
-    _timer = Timer.periodic(const Duration(milliseconds: 33), (_) {
-      final ms = watch.elapsedMilliseconds;
-      if (byItself && _person.idle && ms > from + 1200) {
-        _person.add(_story[_turn++ % _story.length]);
+    var ms = from;
+    _timer = Timer.periodic(const Duration(milliseconds: _step), (_) {
+      final now = watch.elapsedMilliseconds;
+      // On a slow computer several steps are due at once. A film does not skip
+      // pictures, so they are all counted.
+      if (now - ms > 2000) ms = now - _step;
+      while (ms + _step <= now) {
+        ms += _step;
+        if (byItself && _person.idle && ms > from + 1200) {
+          _person.add(_story[_turn++ % _story.length]);
+        }
+        final body = _person.at(ms);
+        if (_person.idle) _asked = null;
+        seen(ms, body);
       }
-      final body = _person.at(ms);
-      if (_person.idle) _asked = null;
-      seen(ms, body);
     });
   }
 

@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:clock/clock.dart';
+import 'package:fake_async/fake_async.dart';
+import 'package:fantail/app/demo.dart';
 import 'package:fantail/app/store.dart';
 import 'package:fantail/camera/picture.dart';
 import 'package:fantail/camera/tracker.dart';
@@ -9,6 +12,8 @@ import 'package:fantail/data/models.dart';
 import 'package:fantail/main.dart';
 import 'package:fantail/motion/body.dart';
 import 'package:fantail/motion/clips.dart';
+import 'package:fantail/motion/counter.dart';
+import 'package:fantail/motion/exercises.dart';
 import 'package:fantail/motion/eyes.dart';
 import 'package:fantail/ui/shell.dart';
 import 'package:flutter/material.dart';
@@ -179,6 +184,29 @@ void main() {
       findsOneWidget,
     );
     await picture(t, 'start-web');
+  });
+
+  test('the demo counts the same on a computer that stutters', () {
+    int counted(int every) => fakeAsync((time) {
+      final c = Counter(Exercise.arm, Side.right, 120);
+      var n = 0;
+      final watch = clock.stopwatch()..start();
+      final eyes = DemoEyes(const PlanItem(Exercise.arm, Side.right, 4, 120));
+      unawaited(
+        eyes.open(watch, (ms, b) {
+          if (c.add(ms, b).finished?.counted ?? false) n++;
+        }),
+      );
+      // The screen takes so long that timers only run this often.
+      for (var t = 0; t < 22000; t += every) {
+        time.elapseBlocking(Duration(milliseconds: every));
+        time.elapse(Duration.zero);
+      }
+      unawaited(eyes.close());
+      return n;
+    });
+    expect(counted(33), 4);
+    expect(counted(400), 4);
   });
 
   test('the tracker answers, and can be closed while it is looking', () async {

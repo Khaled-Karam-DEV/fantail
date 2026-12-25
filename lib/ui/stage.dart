@@ -175,7 +175,7 @@ class StagePainter extends CustomPainter {
     );
     if (showGoal) fan(1).paintGoal(canvas, goal.toDouble());
     if (exercise == Exercise.knee) _chair(canvas, hips, unit, turn, size);
-    if (exercise == Exercise.leg) _hold(canvas, at, unit, turn, size);
+    if (exercise == Exercise.leg) _hold(canvas, hips, unit, turn, size);
     if (!ghost) fan(kept ?? opened, from: start.clamp(-12, 12)).paint(canvas);
     Figure(
       at: at,
@@ -225,17 +225,11 @@ class StagePainter extends CustomPainter {
       ..drawRect(r(-34, seat - 112 * u, -22, seat - 74 * u), wood);
   }
 
-  /// The back of a chair to hold on to, at the other hand.
-  void _hold(
-    Canvas canvas,
-    Offset Function(Joint) at,
-    double u,
-    int turn,
-    Size size,
-  ) {
+  /// The back of a chair to hold on to, on the other side. It stands still
+  /// when the hand moves.
+  void _hold(Canvas canvas, Offset hips, double u, int turn, Size size) {
     final wood = Paint()..color = Look.wood;
-    final other = side == Side.right ? Side.left : Side.right;
-    final hand = at(other.wrist);
+    final hand = hips.translate(-42 * u * turn, 8 * u);
     final ground = _ground(size) + (8 - _lift) * u;
     final x = hand.dx - 10 * u * turn;
     Rect r(double x0, double y0, double x1, double y1) => Rect.fromPoints(
