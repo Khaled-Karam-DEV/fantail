@@ -2,7 +2,7 @@
 
 Home exercises for small physiotherapy clinics. The physio sends a plan, the patient does it in front of the phone, and the camera counts each repetition.
 
-**In progress.** This first part holds the look, the counting rules and the checks.
+**In progress.** So far there is the look, one start screen, the counting rules and the checks. The button does nothing yet.
 
 It counts and shows movement. It does not diagnose or treat.
 
@@ -13,7 +13,7 @@ flutter pub get
 flutter run
 ```
 
-It opens on invented data. No keys, no account.
+No keys, no account.
 
 ## Check it
 

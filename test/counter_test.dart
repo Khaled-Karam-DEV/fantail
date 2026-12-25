@@ -243,19 +243,182 @@ void main() {
       }
       expect(got, isEmpty);
     });
-    test('a second person walking through does not count', () {
-      final m = play(
-        Exercise.arm,
-        times(4, Clip.rest),
-        change: (b) {
-          if (b.ms % 1000 < 300) return b;
-          final o = pose(b.ms, Exercise.arm, Side.right, 130);
-          return Body(b.ms, [
-            for (final s in o.spots) Spot(s.x + .4, s.y, s.sure),
+    test('somebody else who steps in cannot add a repetition', () {
+      for (final visit in [700, 1700, 3000]) {
+        final helper = Performer(Exercise.arm, Side.right, 120)..add(Clip.good);
+        final c = Counter(Exercise.arm, Side.right, 120);
+        for (var ms = 0; ms < 8000; ms += 66) {
+          final here = ms > 2000 && ms < 2000 + visit;
+          final b = here
+              ? helper.at(ms - 2000 + 400)
+              : pose(ms, Exercise.arm, Side.right, 6);
+          final body = Body(ms, [
+            for (final s in b.spots) Spot(s.x + (here ? .4 : 0), s.y, s.sure),
           ], wide: 1.6);
-        },
-      );
-      expect(full(m), 0);
+          expect(c.add(ms, body).finished, isNull, reason: '$visit ms, at $ms');
+        }
+      }
+    });
+  });
+
+  group('what an audit found', () {
+    /// Follows [keys] (seconds, degrees) in a straight line between them.
+    List<Move> follow(
+      Exercise e,
+      int goal,
+      List<(double, double)> keys, {
+      int every = 66,
+      void Function(Reading)? look,
+      Body? Function(int ms, double degrees)? body,
+    }) {
+      final c = Counter(e, Side.right, goal);
+      final got = <Move>[];
+      for (var ms = 0; ms < keys.last.$1 * 1000; ms += every) {
+        final i = keys.indexWhere((k) => k.$1 * 1000 > ms);
+        final (t0, a) = keys[i - 1];
+        final (t1, b) = keys[i];
+        final d = a + (b - a) * (ms / 1000 - t0) / (t1 - t0);
+        final r = c.add(
+          ms,
+          body == null ? pose(ms, e, Side.right, d) : body(ms, d),
+        );
+        look?.call(r);
+        if (r.finished case final m?) got.add(m);
+      }
+      return got;
+    }
+
+    test('standing up from the chair is not a straight knee', () {
+      for (final lean in [0.0, 20.0, 30.0]) {
+        var told = false;
+        final m = follow(
+          Exercise.knee,
+          75,
+          [(0, 0), (1.5, 0), (2.6, 90), (4, 90), (5, 0), (8, 0)],
+          look: (r) => told |= r.unseen is NotSitting,
+          body: (ms, d) {
+            // The thigh turns from lying to upright, the shin stays upright.
+            final b = pose(ms, Exercise.knee, Side.right, 0, lean: lean);
+            final knee = b[Joint.rightKnee], hip = b[Joint.rightHip];
+            final long = knee.to(hip), a = d * pi / 180;
+            final dx = knee.x - cos(a) * long * (knee.x - hip.x).sign - hip.x;
+            final dy = knee.y - sin(a) * long - hip.y;
+            return Body(ms, [
+              for (final j in Joint.values)
+                j == Joint.rightKnee || j == Joint.rightAnkle
+                    ? b[j]
+                    : Spot(b[j].x + dx, b[j].y + dy, .9),
+            ]);
+          },
+        );
+        expect(m, isEmpty, reason: 'leaning $lean');
+        expect(told, isTrue);
+      }
+    });
+
+    test('wrong readings do not turn a half movement into a full one', () {
+      for (final every in [33, 66, 125]) {
+        for (final wild in [1, 2]) {
+          for (final blink in [false, true]) {
+            for (var from = 1200; from < 3400; from += 70) {
+              var seen = 0;
+              final m = follow(
+                Exercise.arm,
+                120,
+                [(0, 5), (1.2, 5), (2.2, 68), (3.4, 5), (5, 5)],
+                every: every,
+                body: (ms, d) {
+                  if (blink && ms >= from - 300 && ms < from) return null;
+                  final off = ms >= from && seen < wild;
+                  if (off) seen++;
+                  return pose(ms, Exercise.arm, Side.right, off ? 150 : d);
+                },
+              );
+              expect(
+                full(m),
+                0,
+                reason: '$wild wild at $from, every $every ms, blink $blink',
+              );
+            }
+          }
+        }
+      }
+    });
+
+    test('waiting above rest does not make a flick slow', () {
+      final m = follow(Exercise.arm, 120, [
+        (0, 5),
+        (1.2, 5),
+        (1.5, 29),
+        (3.5, 29),
+        (3.8, 124),
+        (4.05, 5),
+        (6, 5),
+      ], every: 33);
+      expect(m.map((x) => x.kind), [MoveKind.fast]);
+    });
+
+    test('a limb that drifts around rest counts nothing, at any goal', () {
+      for (final e in Exercise.values) {
+        final low = e.rest - 6.0, high = e.rest + 4.0;
+        final m = follow(e, e.goals.from, [
+          (0, 0),
+          (1, low),
+          for (var i = 0; i < 6; i++) ...[
+            (2.0 + i * 4, high),
+            (4.0 + i * 4, low),
+          ],
+          (30, 0),
+        ]);
+        expect(full(m), 0, reason: e.name);
+      }
+    });
+
+    test('a limb that waits just above rest is told to come back', () {
+      for (final (e, wait) in [(Exercise.arm, 28.0), (Exercise.leg, 13.0)]) {
+        final goal = e.goals.usual;
+        var told = false;
+        follow(e, goal, [
+          (0, 0),
+          (1, 0),
+          (2, goal + 5),
+          (3, wait),
+          (6, wait),
+          (7, wait),
+        ], look: (r) => told |= r.notBack);
+        expect(told, isTrue, reason: '${e.name}, after a movement');
+        told = false;
+        follow(e, goal, [
+          (0, wait),
+          (4, wait),
+          (5, wait),
+        ], look: (r) => told |= r.notBack);
+        expect(told, isTrue, reason: '${e.name}, from the start');
+      }
+    });
+
+    test('smooth raises without a stop count on every phone that is fast '
+        'enough, and a slower one says so', () {
+      for (final every in [16, 33, 66, 100, 125, 200, 250]) {
+        for (var shift = 0; shift < 5; shift++) {
+          var slow = false;
+          final m = follow(
+            Exercise.arm,
+            120,
+            [(0, 0), (14.0 + shift / 40, 0)],
+            every: every,
+            look: (r) => slow |= r.unseen is TooSlow,
+            body: (ms, _) {
+              final t = ms / 1000 - 1.5 - shift / 40;
+              final up = t < 0 || t > 10 ? 0.0 : (1 - cos(pi * t)) / 2;
+              return pose(ms, Exercise.arm, Side.right, 6 + 122 * up);
+            },
+          );
+          expect(slow, every > 135, reason: 'every $every ms');
+          if (!slow) expect(full(m), 5, reason: 'every $every ms');
+          if (slow) expect(m, isEmpty);
+        }
+      }
     });
   });
 }

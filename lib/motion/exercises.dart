@@ -10,21 +10,21 @@ enum Pose { front, side }
 enum Exercise {
   arm(
     view: Pose.front,
-    goals: (from: 40, to: 170, usual: 120),
+    goals: (from: 45, to: 170, usual: 120),
     tolerance: 5,
     rest: 25,
     maxLean: 20,
   ),
   leg(
     view: Pose.front,
-    goals: (from: 15, to: 50, usual: 30),
+    goals: (from: 20, to: 50, usual: 30),
     tolerance: 3,
     rest: 10,
     maxLean: 25,
   ),
   knee(
     view: Pose.side,
-    goals: (from: 30, to: 90, usual: 75),
+    goals: (from: 45, to: 90, usual: 75),
     tolerance: 5,
     rest: 25,
     maxLean: 35,
@@ -41,7 +41,8 @@ enum Exercise {
   /// How the person stands to the camera.
   final Pose view;
 
-  /// The goals a physio may set, in degrees.
+  /// The goals a physio may set, in degrees. The lowest one stays well away
+  /// from [rest], so that a drifting limb cannot count.
   final ({int from, int to, int usual}) goals;
 
   /// A movement counts from the goal minus this many degrees.
@@ -74,6 +75,11 @@ enum Exercise {
     Pose.front => tilt(b.shoulders, b.hips).abs(),
     Pose.side => tilt(b[s.shoulder], b[s.hip]).abs(),
   };
+
+  /// On a chair the thigh lies. Without this, standing up straightens the knee
+  /// and would count as a repetition.
+  bool sits(Body b, Side s) =>
+      view == Pose.front || tilt(b[s.hip], b[s.knee]).abs() > 50;
 
   /// The leg against the line of the body, so that leaning over does not help.
   static double _legOut(Body b, Side s) {

@@ -20,18 +20,27 @@ class Steady {
   double _speed = 0;
   int _ms = 0;
 
+  /// False while the newest reading was not believed.
+  bool fresh = false;
+
   double add(int ms, double raw) {
+    fresh = false;
     final now = _value;
     if (now != null && ms - _ms < _believeAfter) {
-      if ((raw - now).abs() > fastest * (ms - _ms) / 1000) return now;
+      // The very first reading may be the wrong one, so the second is not
+      // measured against it.
+      if (_last.length > 1 && (raw - now).abs() > fastest * (ms - _ms) / 1000) {
+        return now;
+      }
     } else if (now != null) {
       reset();
     }
+    fresh = true;
     _last.add(raw);
     if (_last.length > 3) _last.removeAt(0);
-    final x = ([..._last]..sort())[_last.length ~/ 2];
+    final x = ([..._last]..sort())[(_last.length - 1) ~/ 2];
     final before = _value;
-    if (before == null) {
+    if (before == null || _last.length < 3) {
       _ms = ms;
       return _value = x;
     }

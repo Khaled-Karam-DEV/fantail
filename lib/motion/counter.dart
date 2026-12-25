@@ -37,6 +37,16 @@ class WrongWay extends Unseen {
   final Pose wanted;
 }
 
+/// The exercise is done on a chair, and the person stands.
+class NotSitting extends Unseen {
+  const NotSitting();
+}
+
+/// The phone looks too rarely to be sure of anything.
+class TooSlow extends Unseen {
+  const TooSlow();
+}
+
 /// What the counter knows after one picture.
 class Reading {
   const Reading({
@@ -58,12 +68,14 @@ class Reading {
   /// The movement that ended with this picture.
   final Move? finished;
 
-  /// Went up again without coming back to rest first.
+  /// The limb has to come all the way back before anything counts: it went up
+  /// again too early, or it waits just above rest.
   final bool notBack;
 }
 
 /// Turns bodies into counted repetitions. A repetition is rest, goal, rest.
-/// It works in time and not in pictures, so a slow phone counts the same.
+/// It works in time and not in pictures, so phones of 8 to 60 pictures a second
+/// count the same. Slower than that it says [TooSlow] instead of guessing.
 class Counter {
   Counter(this.exercise, this.side, this.goal);
 
@@ -76,6 +88,13 @@ class Counter {
   static const _foundAfter = 500;
   static const _gap = 1000;
   static const _restFor = 120;
+
+  /// How long the limb must be held at a height before it is believed: longer
+  /// than two wrong readings in a row.
+  static const _holdFor = 130;
+  static const _holdReadings = 3;
+  static const _slowest = 135; // ms from picture to picture
+  static const _hint = 1500;
   static const fastest = 1000;
 
   late final _angle = Steady(exercise.goals.to * 6);
@@ -88,13 +107,17 @@ class Counter {
   Unseen? _unseen = const Nobody();
 
   bool _ready = false; // was at rest since the body was found
+  int? _readySince; // seen since then, but not at rest yet
   int? _began; // a movement is going on
   int _lastRest = 0;
+  final _recent = <(int, double)>[];
+  double _pace = 66;
   int? _restSince;
   double _peak = 0;
+  double _top = 0; // also when it was not held
   double _mostLean = 0;
   double _low = 0;
-  bool _fell = false;
+  int? _fellAt;
 
   bool get _reached =>
       _began != null && _peak.round() >= exercise.countsFrom(goal);
@@ -104,13 +127,16 @@ class Counter {
     final before = _before;
     if (before != null && ms <= before.ms) return Reading(unseen: _unseen);
     if (before != null && ms - before.ms > _gap) _forget();
-    final problem = _look(ms, body, before);
+    if (before != null) {
+      _pace += (min(ms - before.ms, 300) - _pace) * .1;
+    }
+    final (problem, :atOnce) = _look(ms, body, before);
     if (body != null) _before = body;
 
     if (problem != null) {
       _goodSince = null;
       _badSince ??= ms;
-      if (ms - _badSince! >= _lostAfter || _unseen != null) {
+      if (ms - _badSince! >= _lostAfter || atOnce || _unseen != null) {
         _unseen = problem;
         _cancel();
         return Reading(unseen: problem);
@@ -129,12 +155,19 @@ class Counter {
 
   double _last = 0;
 
+  double _wayTo(double share) =>
+      exercise.rest + (exercise.countsFrom(goal) - exercise.rest) * share;
+
   Reading _follow(int ms, Body body) {
-    final at = _last = _angle.add(ms, exercise.opened(body, side));
+    final before = _last;
+    final raw = exercise.opened(body, side);
+    final at = _last = _angle.add(ms, raw);
     final lean = _lean.add(ms, exercise.lean(body, side));
+    final held = _angle.fresh ? _hold(ms, raw) : 0.0;
 
     if (at < exercise.rest) {
       _restSince ??= ms;
+      _readySince = null;
       if (_began == null) {
         _ready = true;
         _lastRest = ms;
@@ -150,42 +183,71 @@ class Counter {
     }
 
     _restSince = null;
-    if (!_ready) return Reading(opened: at);
+    if (!_ready) {
+      _readySince ??= ms;
+      return Reading(opened: at, notBack: ms - _readySince! > _hint);
+    }
     if (_began == null) {
       _began = _lastRest;
-      _peak = _mostLean = 0;
-      _fell = false;
-      _low = at;
+      _peak = _top = _mostLean = 0;
+      _fellAt = null;
+    } else if (_peak < _wayTo(.25) &&
+        (at - before) * 1000 < (10 + goal * .4) * (ms - _beforeMs)) {
+      // Only waiting near rest. The movement starts when the limb really goes.
+      _began = _beforeMs;
     }
-    _peak = max(_peak, at);
+    _beforeMs = ms;
+    _peak = max(_peak, held);
+    _top = max(_top, raw);
     _mostLean = max(_mostLean, lean);
 
-    // Down past the middle and up again, without reaching rest.
-    final middle = (exercise.rest + goal) / 2;
-    if (_reached && at < middle) {
-      _low = _fell ? min(_low, at) : at;
-      _fell = true;
+    // Came down past the middle, and then waits there, or goes up again.
+    var notBack = false;
+    if (at < _wayTo(.5) && _peak > _wayTo(.5)) {
+      _low = _fellAt == null ? at : min(_low, at);
+      _fellAt ??= ms;
+      notBack = ms - _fellAt! > _hint;
+    } else if (_reached && _fellAt != null) {
+      notBack = at > _low + max(10, (goal - _low) * .3);
     }
-    final again = _fell && at > _low + (goal - exercise.rest) * .3;
-    return Reading(opened: at, reached: _reached, notBack: again);
+    return Reading(opened: at, reached: _reached, notBack: notBack);
+  }
+
+  int _beforeMs = 0;
+
+  /// The height that the last few readings agree on, or 0 when there are not
+  /// enough of them yet.
+  double _hold(int ms, double at) {
+    if (_recent.isNotEmpty && ms - _recent.last.$1 > 200) _recent.clear();
+    _recent.add((ms, at));
+    while (_recent.length > _holdReadings && ms - _recent[1].$1 >= _holdFor) {
+      _recent.removeAt(0);
+    }
+    if (_recent.length < _holdReadings || ms - _recent.first.$1 < _holdFor) {
+      return 0;
+    }
+    return _recent.map((r) => r.$2).reduce(min);
   }
 
   /// Null for a twitch that nobody would call a movement.
   Move? _judge(int ms) {
     final peak = _peak.round();
-    if (peak < exercise.rest + (goal - exercise.rest) * .25) return null;
+    if (max(_peak, _top) < _wayTo(.25)) return null;
     final kind = _mostLean > exercise.maxLean
         ? MoveKind.leaning
+        : ms < fastest && _top >= exercise.countsFrom(goal)
+        ? MoveKind.fast
         : peak < exercise.countsFrom(goal)
         ? MoveKind.short
-        : ms < fastest
-        ? MoveKind.fast
         : MoveKind.full;
     return Move(peak, ms, kind);
   }
 
-  Unseen? _look(int ms, Body? body, Body? before) {
-    if (body == null) return const Nobody();
+  /// What stands in the way of counting. Some things end a movement [atOnce],
+  /// the others may be a blink.
+  (Unseen?, {bool atOnce}) _look(int ms, Body? body, Body? before) {
+    if (_pace > _slowest) return (const TooSlow(), atOnce: true);
+    if (body == null) return (const Nobody(), atOnce: false);
     final dt = before == null ? 1000 : ms - before.ms;
     for (final j in Joint.values) {
       final s = body[j];
@@ -204,27 +266,31 @@ class Counter {
         missing = part; // the lowest one: feet are told before knees
       }
     }
-    if (seen <= needs.length ~/ 3) return const Nobody();
-    if (missing != null) return MissingPart(missing);
+    if (seen <= needs.length ~/ 3) return (const Nobody(), atOnce: false);
+    if (missing != null) return (MissingPart(missing), atOnce: false);
 
     final trunk = body.shoulders.to(body.hips);
     // Somebody else walked in, or the model jumped to another person.
     if (before != null &&
-        dt < 300 &&
+        dt < _gap &&
         before.hips.to(body.hips) > max(.08, trunk)) {
-      return const Nobody();
+      return (const Nobody(), atOnce: true);
     }
     final wide =
         (body[Joint.leftShoulder].x - body[Joint.rightShoulder].x).abs() /
         max(.01, trunk);
     final wrong = exercise.view == Pose.front ? wide < .3 : wide > .6;
-    return wrong ? WrongWay(exercise.view) : null;
+    if (wrong) return (WrongWay(exercise.view), atOnce: false);
+    if (!exercise.sits(body, side)) return (const NotSitting(), atOnce: true);
+    return (null, atOnce: false);
   }
 
   void _cancel() {
     _began = null;
     _restSince = null;
     _ready = false;
+    _readySince = null;
+    _recent.clear();
     _last = 0;
     _angle.reset();
     _lean.reset();

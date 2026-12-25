@@ -15,7 +15,8 @@ final _parts = <String, Future<bool> Function()>{
   'guard': _guard,
   'web': () =>
       _run('flutter', ['build', 'web', '--release', '--no-web-resources-cdn']),
-  'apk': () => _run('flutter', ['build', 'apk', '--release']),
+  'apk': () async =>
+      await _run('flutter', ['build', 'apk', '--release']) && _permissions(),
 };
 
 Future<void> main(List<String> wanted) async {
@@ -56,8 +57,10 @@ Future<bool> _guard() async {
   if (out.exitCode != 0) return false;
   final files = (out.stdout as String).split('\x00').where((f) => f.isNotEmpty);
   final secret = RegExp(
-    'AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|sk[-_](live|test|proj)[A-Za-z0-9_-]{10,}'
-    r'|sb_secret_\w+|AIza[A-Za-z0-9_-]{20,}'
+    'AKIA[0-9A-Z]{16}|gh[a-z]_[A-Za-z0-9]{20,}|github_pat_\\w{20,}'
+    '|sk[-_](live|test|proj|ant)[A-Za-z0-9_-]{10,}'
+    r'|sb_secret_\w+|sbp_\w{20,}|AIza[A-Za-z0-9_-]{20,}'
+    r'|postgres(ql)?://[^\s:/]+:[^\s@]+@(?!127\.0\.0\.1)'
     r'|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|BEGIN [A-Z ]*PRIVATE KEY',
   );
   final home = RegExp(
@@ -65,9 +68,11 @@ Future<bool> _guard() async {
     caseSensitive: false,
   );
   final forbidden = RegExp(
-    r'(^|/)(\.env(?!\.example$).*|.*\.(jks|keystore|pem|key))$',
+    r'(^|/)(\.env(?!\.example$).*|.*\.(jks|keystore|pem|key|p12|pfx))$',
   );
-  final other = RegExp(r'\.(js|mjs|ts|py|java|swift|c|cc|cpp|go|rb|php)$');
+  final other = RegExp(
+    r'\.(js|mjs|ts|py|java|swift|c|cc|cpp|go|rb|php|sh|ps1|bat)$',
+  );
   final bad = <String>[];
   for (final f in files) {
     if (forbidden.hasMatch(f)) bad.add('$f: must not be in the repo');
@@ -84,12 +89,54 @@ Future<bool> _guard() async {
       bad.add('$f: a path from somebody\'s computer');
     }
   }
-  final manifest = File(
-    'android/app/src/main/AndroidManifest.xml',
-  ).readAsStringSync();
-  if (!manifest.contains('android:allowBackup="false"')) {
-    bad.add('AndroidManifest.xml: backup must stay off');
+  // Names and pain never go to a backup or to a new phone.
+  const main = 'android/app/src/main';
+  final manifest = File('$main/AndroidManifest.xml').readAsStringSync();
+  final rules = File('$main/res/xml/no_backup.xml').readAsStringSync();
+  for (final line in [
+    'android:allowBackup="false"',
+    'android:fullBackupContent="false"',
+    'android:dataExtractionRules="@xml/no_backup"',
+  ]) {
+    if (!manifest.contains(line)) bad.add('AndroidManifest.xml: $line is gone');
+  }
+  for (final block in ['cloud-backup', 'device-transfer']) {
+    final inside = RegExp(
+      '<$block>(.*?)</$block>',
+      dotAll: true,
+    ).firstMatch(rules)?.group(1);
+    for (final d in ['root', 'file', 'database', 'sharedpref', 'external']) {
+      if (inside == null ||
+          !inside.contains('<exclude domain="$d" path="."/>')) {
+        bad.add('no_backup.xml: $block lets $d out');
+      }
+    }
   }
   bad.forEach(stderr.writeln);
   return bad.isEmpty;
+}
+
+/// Packages add permissions of their own. The built app asks for these only.
+bool _permissions() {
+  const wanted = {
+    'INTERNET',
+    'ACCESS_NETWORK_STATE',
+    'CAMERA',
+    'POST_NOTIFICATIONS',
+    'RECEIVE_BOOT_COMPLETED',
+    'VIBRATE',
+    'WAKE_LOCK',
+    'DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION',
+  };
+  final built = File(
+    'build/app/intermediates/merged_manifests/release'
+    '/processReleaseManifest/AndroidManifest.xml',
+  ).readAsStringSync();
+  final asked = RegExp(
+    r'<uses-permission[^>]*android:name="([^"]+)"',
+  ).allMatches(built).map((m) => m.group(1)!.split('.').last).toSet();
+  final extra = asked.difference(wanted);
+  if (asked.isEmpty) stderr.writeln('No permissions found: wrong file?');
+  if (extra.isNotEmpty) stderr.writeln('Not agreed: ${extra.join(', ')}');
+  return asked.isNotEmpty && extra.isEmpty;
 }
