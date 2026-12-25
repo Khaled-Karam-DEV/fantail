@@ -13,12 +13,30 @@
   <link rel="icon" type="image/png" href="favicon.png"/>
 
   <title>Fantail</title>
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Fantail: home exercises, counted by the phone">
+  <meta property="og:description" content="Try the demo in your browser, no camera and no sign-up. The patient moves, a paper fan opens, and the physio sees who did the exercises and where it hurt.">
+  <meta property="og:url" content="https://fantail-physio.vercel.app/">
+  <meta property="og:image" content="https://fantail-physio.vercel.app/social.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="A paper fan, and two phones: the patient's exercise and the physio's page">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="manifest" href="manifest.json">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#F5B52E">
-  <style>body { margin: 0; background: #F5B52E; }</style>
+  <style>
+    body { margin: 0; background: #F5B52E; }
+    /* Lies under the app. The first picture of the app covers it. */
+    #wait { position: fixed; inset: 0; padding: 32px 20px; color: #34143C; font: 700 22px/1.35 system-ui, sans-serif; }
+    #wait b { display: block; font-size: 52px; line-height: 1.2; }
+    body:has(flutter-view) #wait { visibility: hidden; transition: visibility 0s 8s; }
+  </style>
 </head>
 <body>
+  <div id="wait" role="status"><b>Fantail</b>Opening the demo.<br>The first time can take a few seconds.
+    <noscript><br>This demo needs JavaScript.</noscript>
+  </div>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>
