@@ -1,0 +1,41 @@
+name: fantail
+description: "Home exercises for physiotherapy clinics, counted by the phone."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.12.2
+
+dependencies:
+  camera: ^0.12.2
+  crypto: ^3.0.8
+  flutter:
+    sdk: flutter
+  flutter_litert: 4.5.0
+  flutter_local_notifications: ^22.3.3
+  flutter_timezone: ^5.1.1
+  flutter_tts: ^4.2.5
+  permission_handler: ^12.0.3
+  shared_preferences: ^2.5.6
+  supabase_flutter: ^2.18.6
+  timezone: ^0.11.2
+  wakelock_plus: ^1.8.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  integration_test:
+    sdk: flutter
+  postgres: ^3.8.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/fonts/OFL.txt
+    # Seven megabytes that the web demo has no use for.
+    - path: assets/model/movenet_thunder_int8.tflite
+      platforms: [android, ios]
+  fonts:
+    - family: Atkinson
+      fonts: [{asset: assets/fonts/AtkinsonHyperlegibleNext.ttf}]

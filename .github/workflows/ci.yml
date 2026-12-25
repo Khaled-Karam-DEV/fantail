@@ -1,0 +1,38 @@
+name: CI
+on:
+  push:
+    branches: [main, 'phase-*']
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  FLUTTER_VERSION: 3.44.2
+  FLUTTER_COMMIT: c9a6c48423
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ['format analyze guard', 'test', 'web', 'apk']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Flutter
+        run: |
+          git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          case "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" in "$FLUTTER_COMMIT"*) ;; *) echo "The Flutter tag moved"; exit 1;; esac
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get --enforce-lockfile
+      - run: dart run tool/check.dart ${{ matrix.part }}
+  result:
+    if: always()
+    needs: [check]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - run: test "${{ needs.check.result }}" = "success"
