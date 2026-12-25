@@ -46,7 +46,7 @@ void main() {
       await t.pumpWidget(
         RepaintBoundary(
           key: whole,
-          child: FantailApp(key: UniqueKey(), backend: DemoBackend()),
+          child: FantailApp(key: UniqueKey()),
         ),
       );
       await pass(t, 1600);

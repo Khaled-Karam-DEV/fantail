@@ -405,7 +405,7 @@ begin
       return app.no('bad');
     end if;
     -- A movement is [degrees, milliseconds, what it was]. A full one reached
-    -- the goal, and took at least a second.
+    -- the goal, and was away from rest for 0.85 seconds.
     if exists (
       select from public.plan_items i
         join public.exercise_rules r using (exercise)
@@ -414,7 +414,7 @@ begin
          jsonb_typeof(m) = 'array' and jsonb_array_length(m) = 3
          and (m ->> 0)::int between 0 and 180 and (m ->> 1)::int between 0 and 3600000
          and case m ->> 2
-           when 'full' then (m ->> 0)::int >= i.goal - r.tolerance and (m ->> 1)::int >= 1000
+           when 'full' then (m ->> 0)::int >= i.goal - r.tolerance and (m ->> 1)::int >= 850
            else m ->> 2 in ('short', 'fast', 'leaning') end, false)) then
       return app.no('bad');
     end if;

@@ -366,9 +366,9 @@ void cases(Future<World> Function() fresh) {
         null,
       ),
       (
-        'a full movement in half a second',
+        'a full movement in no time',
         [
-          [full(121, 999)],
+          [full(121, 849)],
           [],
         ],
         null,
