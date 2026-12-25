@@ -75,7 +75,8 @@ class Reminder extends ChangeNotifier {
     final bell = _bell;
     if (bell == null) return;
     final file = _desk.file;
-    final plan = _desk.out ? null : file?.plan;
+    // An old plan must not ring for one that this version can't read.
+    final plan = _desk.canStart ? file?.plan : null;
     final at = minutes;
     final times = plan == null || at == null
         ? const <DateTime>[]

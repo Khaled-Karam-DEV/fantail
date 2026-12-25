@@ -113,8 +113,13 @@ class _Gone implements Wire {
   _Gone(this.wire);
   final Wire wire;
   final say = Completer<void>();
+  bool _said = false;
+
+  /// Only the first time.
   @override
   Future<Object?> call(String name, Json args) async {
+    if (_said) return wire.call(name, args);
+    _said = true;
     await say.future;
     throw const Refused(Refusal.notYours);
   }
@@ -417,6 +422,43 @@ void main() {
     await asked;
     expect(d.file, isNotNull);
     expect(store.data['file'], isNotNull);
+  });
+
+  test('of two answers the one to the newer question counts', () async {
+    final me = await u.rosa.whoAmI() as PatientMe;
+    final gone = _Gone(line);
+    final d = PatientDesk(Clinic(gone), store, me);
+    open.add(d);
+    final old = d.refresh();
+    await d.refresh();
+    gone.say.complete();
+    await old;
+    expect((d.out, d.file == null), (false, false));
+
+    // And the other way round: a late copy does not open a closed file again.
+    final wait = line.late = Completer();
+    final late = d.refresh();
+    await settle();
+    await u.ines.forgetPatient(u.id);
+    await d.refresh();
+    wait.complete();
+    await late;
+    expect((d.out, d.file == null), (true, true));
+  });
+
+  test('a session that got there without its pain gets the pain', () async {
+    final d = await desk();
+    line.up = false;
+    await doAll(d);
+    await d.finish(hurt: const Hurt(1, 2, 84));
+    // The same session from an earlier try, before the pain was said.
+    await u.rosa.finish({...d.doing!.sent!, 'hurt': null});
+    line.up = true;
+    await d.outbox.send();
+    await settle();
+    expect(d.outbox.refused, isEmpty);
+    expect(d.outbox.trip(d.doing!.id), Trip.arrived);
+    expect((await u.ines.file(u.id)).newHurts.single.id, d.doing!.id);
   });
 
   test('pain said after a session that waits goes out with it', () async {

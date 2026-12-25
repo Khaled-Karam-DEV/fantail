@@ -202,7 +202,7 @@ class PatientDesk extends ChangeNotifier {
   }
 
   /// The file can be closed while a page of it is open.
-  bool get canStart => _file?.plan != null && !_file!.planOdd;
+  bool get canStart => !out && _file?.plan != null && !_file!.planOdd;
 
   void start() {
     if (doing != null && !doing!.over) return;

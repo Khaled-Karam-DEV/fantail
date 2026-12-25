@@ -65,14 +65,6 @@ class TodayPage extends StatelessWidget {
           children: const [],
         );
       }
-      if (plan == null) {
-        return ReadingPage(
-          title: 'No plan yet',
-          under: '$who is still writing it. Look again later.',
-          actions: [CardButton('Look again', onTap: desk.refresh)],
-          children: [if (desk.stale) const Note('No signal right now')],
-        );
-      }
       if (file.planOdd) {
         return ReadingPage(
           title: 'Update the app',
@@ -81,6 +73,14 @@ class TodayPage extends StatelessWidget {
               'Better no exercises than the old ones.',
           actions: [CardButton('Look again', onTap: desk.refresh)],
           children: [..._waiting(who)],
+        );
+      }
+      if (plan == null) {
+        return ReadingPage(
+          title: 'No plan yet',
+          under: '$who is still writing it. Look again later.',
+          actions: [CardButton('Look again', onTap: desk.refresh)],
+          children: [if (desk.stale) const Note('No signal right now')],
         );
       }
       final today = file.on(file.today);

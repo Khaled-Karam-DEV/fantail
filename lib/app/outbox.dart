@@ -214,6 +214,14 @@ class Outbox {
             'hurt': pain.hurt!.sent,
           }, l.plan);
           _letters.remove(pain);
+        } else if (e.why == Refusal.different && l.body?['hurt'] != null) {
+          // An earlier try without the pain got there after all, too late to
+          // answer. The clinic lacks only the pain.
+          _letters[_letters.indexOf(l)] = Letter.hurt(
+            l.session,
+            Hurt.read((l.body!['hurt']! as Map).cast()),
+          );
+          _arrived.add(l.session);
         } else {
           l.refused = e.why;
         }

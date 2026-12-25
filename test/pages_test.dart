@@ -45,6 +45,9 @@ class _Closing implements Wire {
 
   /// The newest plan is from a later version.
   bool odd = false;
+
+  /// And there is no older one.
+  bool alone = false;
   @override
   Future<Object?> call(String name, Json args) async {
     if (closed) throw const Refused(Refusal.notYours);
@@ -69,7 +72,7 @@ class _Closing implements Wire {
     };
     if (odd) {
       f['plans'] = [
-        ...f['plans']! as List<Object?>,
+        if (!alone) ...f['plans']! as List<Object?>,
         {'id': 'x', 'kind': 'new'},
       ];
     }
@@ -447,29 +450,44 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('a plan from a newer app asks for an update', (t) async {
-    await phone(t);
-    final desk = PatientDesk(
-      Clinic(_Closing()..odd = true),
-      MemoryStore(),
-      const PatientMe(
-        id: 'a',
-        name: 'Rosa',
-        physio: 'Ines Calloway',
-        clinic: 'Millrace Physio',
-      ),
-    );
-    addTearDown(desk.dispose);
-    await desk.open();
-    void no() {}
-    await t.pumpWidget(
-      MaterialApp(
-        home: TodayPage(desk: desk, onStart: no, onWeeks: no, onReminder: no),
-      ),
-    );
-    expect(find.text('Update the app'), findsOneWidget);
-    expect(find.text('Start'), findsNothing);
-  });
+  for (final alone in [false, true]) {
+    testWidgets('a plan from a newer app asks for an update, alone $alone', (
+      t,
+    ) async {
+      await phone(t);
+      final bell = FakeBell();
+      final desk = PatientDesk(
+        Clinic(
+          _Closing()
+            ..odd = true
+            ..alone = alone,
+        ),
+        MemoryStore(),
+        const PatientMe(
+          id: 'a',
+          name: 'Rosa',
+          physio: 'Ines Calloway',
+          clinic: 'Millrace Physio',
+        ),
+      );
+      addTearDown(desk.dispose);
+      await desk.open();
+      void no() {}
+      await t.pumpWidget(
+        MaterialApp(
+          home: TodayPage(desk: desk, onStart: no, onWeeks: no, onReminder: no),
+        ),
+      );
+      expect(find.text('Update the app'), findsOneWidget);
+      expect(find.text('Start'), findsNothing);
+      expect(desk.canStart, isFalse);
+      final reminder = Reminder(desk, MemoryStore(), bell);
+      addTearDown(reminder.dispose);
+      await reminder.open();
+      await reminder.choose(1140);
+      expect(bell.times, isEmpty);
+    });
+  }
 
   testWidgets('the physio hears what can’t be shown', (t) async {
     await phone(t);
