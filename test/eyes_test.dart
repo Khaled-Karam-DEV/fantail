@@ -170,6 +170,16 @@ void main() {
     expect(log, ['refused', 'broken', 'open']);
   });
 
+  testWidgets('leaving before a closed camera saw anybody is just leaving', (
+    t,
+  ) async {
+    await openCamera(t, why: () => WhyClosed.refused);
+    await pass(t);
+    await t.tap(find.byTooltip('Stop and save'));
+    await pass(t);
+    expect(find.text('Start').hitTestable(), findsOneWidget);
+  });
+
   testWidgets('without a camera the app says so at once', (t) async {
     await phone(t);
     await t.pumpWidget(

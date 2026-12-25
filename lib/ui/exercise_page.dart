@@ -834,13 +834,13 @@ class _Finished extends StatelessWidget {
           CardButton('Back to today', onTap: onClose)
         else
           CardButton.light('Back to today', onTap: onClose),
-        // Whoever stood two metres away can't be here in the same moment.
-        CardButton(
-          'It hurts',
-          color: Look.red,
-          onTap: () => unawaited(run.itHurts()),
-        ),
       ],
+      // Whoever stood two metres away can't be here in the same moment.
+      always: CardButton(
+        'It hurts',
+        color: Look.red,
+        onTap: () => unawaited(run.itHurts()),
+      ),
       children: [
         Semantics(
           header: true,

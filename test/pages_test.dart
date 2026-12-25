@@ -304,17 +304,20 @@ void main() {
   testWidgets('a small phone with the largest text shows words first', (
     t,
   ) async {
-    await phone(t, size: const Size(320, 568), text: 2);
-    await openDemo(t);
-    await tap(t, find.text('Start'), 2500);
-    await tap(t, find.byTooltip('Stop and save'));
-    await picture(t, 'smallest-finished');
-    expect(find.text('Nothing done yet').hitTestable(), findsOneWidget);
-    await tap(t, find.text('It hurts'), 1000);
-    await picture(t, 'smallest-hurt');
-    expect(find.text('Stopped. Rest now').hitTestable(), findsOneWidget);
-    await tap(t, find.text('Back to today'));
-    expect(t.takeException(), isNull);
+    for (final size in const [Size(320, 568), Size(360, 740)]) {
+      await phone(t, size: size, text: 2);
+      await openDemo(t);
+      await tap(t, find.text('Start'), 2500);
+      await tap(t, find.byTooltip('Stop and save'));
+      await picture(t, 'smallest-finished');
+      expect(find.text('Nothing done yet').hitTestable(), findsOneWidget);
+      expect(find.text('It hurts').hitTestable(), findsOneWidget);
+      await tap(t, find.text('It hurts'), 1000);
+      await picture(t, 'smallest-hurt');
+      expect(find.text('Stopped. Rest now').hitTestable(), findsOneWidget);
+      await tap(t, find.text('Back to today'));
+      expect(t.takeException(), isNull);
+    }
   });
 
   testWidgets('with reduced motion nothing is missing', (t) async {

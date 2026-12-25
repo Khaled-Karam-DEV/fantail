@@ -73,12 +73,21 @@ enum Trip { sending, waiting, arrived, refused }
 /// Sends finished sessions, oldest first. A letter leaves only when the clinic
 /// has it. No answer means: again later, with exactly the same content.
 class Outbox {
-  Outbox(this._clinic, this._store, {this.onChange, this.onArrived});
+  Outbox(
+    this._clinic,
+    this._store, {
+    this.onChange,
+    this.onArrived,
+    this.makeRoom,
+  });
 
   final Clinic _clinic;
   final Store _store;
   final void Function()? onChange;
   final void Function(Letter l)? onArrived;
+
+  /// Throws away what can be fetched again, when the phone is full.
+  final Future<void> Function()? makeRoom;
 
   static const every = Duration(seconds: 30);
   static const _key = 'outbox';
@@ -203,11 +212,13 @@ class Outbox {
   }
 
   Future<void> _save() async {
+    Future<void> write() =>
+        _store.write(_key, [..._unread, for (final l in _letters) l.toJson()]);
     try {
-      await _store.write(_key, [
-        ..._unread,
-        for (final l in _letters) l.toJson(),
-      ]);
+      await write().onError((_, _) async {
+        await makeRoom?.call();
+        await write();
+      });
       unsafe = false;
     } on Object {
       unsafe = _letters.isNotEmpty;

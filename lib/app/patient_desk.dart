@@ -26,6 +26,7 @@ class PatientDesk extends ChangeNotifier {
     _store,
     onChange: _sent,
     onArrived: _arrived,
+    makeRoom: () => _keep('file', null),
   );
 
   PatientFile? _file;

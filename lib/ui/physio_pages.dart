@@ -459,6 +459,7 @@ class _PlanPageState extends State<PlanPage> {
   }
 
   Future<void> _send() async {
+    if (_busy) return;
     setState(() {
       _busy = true;
       _problem = null;

@@ -46,6 +46,7 @@ class Line implements Wire {
     if (late case final l? when name == 'patient_file') {
       late = null;
       await l.future;
+      if (!up) throw const NoAnswer();
     }
     return a;
   }
@@ -55,12 +56,16 @@ class Line implements Wire {
 class Full extends MemoryStore {
   bool full = false;
 
+  /// Full, but this one piece is large enough to make room.
+  String? inTheWay;
+
   /// Writing takes until this is done.
   Completer<void>? slow;
   @override
   Future<void> writeText(String key, String? value) async {
     await slow?.future;
     // Throwing something away always works.
+    if (value == null && key == inTheWay) full = false;
     if (full && value != null) throw StateError('no space left');
     return super.writeText(key, value);
   }
@@ -453,6 +458,57 @@ void main() {
     await d.add(good);
     await settle();
     expect(await store.read('doing'), isNotNull);
+  });
+
+  test('a full phone makes room for pain', () async {
+    final full = store = Full();
+    final d = await desk();
+    await doAll(d);
+    full
+      ..full = true
+      ..inTheWay = 'file';
+    line.up = false;
+    await d.finish(hurt: const Hurt(1, 1, 84));
+    expect(d.outbox.unsafe, isFalse);
+    close(d);
+    line.up = true;
+    await desk();
+    await settle();
+    expect((await kept()).single.hurt!.degrees, 84);
+  });
+
+  test('a new session after a full phone', () async {
+    final full = store = Full();
+    final d = await desk();
+    await doAll(d);
+    full.full = true;
+    line.up = false;
+    await d.finish();
+    final first = d.doing!.id;
+    // The phone has room again.
+    full.full = false;
+    d.start();
+    await settle();
+    expect('${await store.read('outbox')}', contains(first));
+    // The old one arrives while the new one is going on.
+    await d.add(good);
+    line.up = true;
+    await d.outbox.send();
+    await settle();
+    expect(await kept(), hasLength(1));
+    expect((await store.read('doing') as Map)['id'], d.doing!.id);
+  });
+
+  test('silence after a newer answer means nothing', () async {
+    final d = await desk();
+    final slow = line.late = Completer();
+    final old = d.refresh();
+    await settle();
+    await d.refresh();
+    line.up = false;
+    slow.complete();
+    await old;
+    expect(d.stale, isFalse);
   });
 
   test('a letter that can’t be read does not hide the others', () async {
