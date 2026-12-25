@@ -1,7 +1,9 @@
 import 'dart:math';
 
+import 'package:fantail/app/store.dart';
 import 'package:fantail/main.dart';
 import 'package:fantail/ui/look.dart';
+import 'package:fantail/ui/shell.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -46,7 +48,7 @@ void main() {
       await t.pumpWidget(
         RepaintBoundary(
           key: whole,
-          child: FantailApp(key: UniqueKey()),
+          child: FantailApp(Parts(store: MemoryStore()), key: UniqueKey()),
         ),
       );
       await pass(t, 1600);

@@ -12,9 +12,18 @@ import 'stage.dart';
 
 /// The first screen: what this is, shown by doing it once.
 class StartPage extends StatefulWidget {
-  const StartPage({required this.onDemo, super.key});
+  const StartPage({
+    required this.onDemo,
+    this.onCode,
+    this.onPhysio,
+    super.key,
+  });
 
   final VoidCallback onDemo;
+
+  /// Null when the app was built without a clinic behind it.
+  final VoidCallback? onCode;
+  final VoidCallback? onPhysio;
 
   @override
   State<StartPage> createState() => _StartPageState();
@@ -98,7 +107,19 @@ class _StartPageState extends State<StartPage>
             Look.page,
             20 + MediaQuery.paddingOf(context).bottom,
           ),
-          child: CardButton('Try it, no sign-up', onTap: widget.onDemo),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (widget.onCode != null) ...[
+                CardButton('I have a code', onTap: widget.onCode),
+                const SizedBox(height: 8),
+                CardButton.light('Try the demo', onTap: widget.onDemo),
+                const SizedBox(height: 8),
+                CardButton.light('I am a physio', onTap: widget.onPhysio),
+              ] else
+                CardButton('Try it, no sign-up', onTap: widget.onDemo),
+            ],
+          ),
         ),
       ),
     ),

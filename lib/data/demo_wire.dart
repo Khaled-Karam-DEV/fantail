@@ -371,7 +371,10 @@ class _DemoWire implements Wire {
     } on Refused catch (e) {
       return {'refused': e.why.code};
     } finally {
-      _clinic.onChange?.call();
+      // Reading must not call this: whoever listens reads again.
+      if (!const {'who', 'patient_file', 'patient_files'}.contains(name)) {
+        _clinic.onChange?.call();
+      }
     }
   }
 }

@@ -120,7 +120,6 @@ class PatientDesk extends ChangeNotifier {
   void start() {
     if (doing != null && !doing!.over) return;
     doing = Doing(_file!.plan!, clock());
-    _changed();
   }
 
   Future<void> add(Move m) async {

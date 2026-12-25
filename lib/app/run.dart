@@ -7,6 +7,7 @@ import '../motion/body.dart';
 import '../motion/counter.dart';
 import '../motion/eyes.dart';
 import '../ui/words.dart';
+import 'doing.dart';
 import 'patient_desk.dart';
 import 'voice.dart';
 
@@ -15,6 +16,7 @@ import 'voice.dart';
 class Run extends ChangeNotifier {
   Run(this.desk, this.eyes, this.voice) {
     desk.start();
+    doing = desk.doing!;
     _begin();
   }
 
@@ -43,6 +45,7 @@ class Run extends ChangeNotifier {
   /// The exercise is done, and the next one is announced.
   bool between = false;
   bool over = false;
+  bool hurts = false;
   bool muted = false;
 
   /// What stands large on the screen.
@@ -51,8 +54,10 @@ class Run extends ChangeNotifier {
   int _saidAt = -100000;
   int _lineUntil = 0;
 
-  PlanItem get item => desk.doing!.item;
-  int get counted => desk.doing!.counted(desk.doing!.index);
+  /// Stays here after the end, for the last screen.
+  late final Doing doing;
+  PlanItem get item => doing.item;
+  int get counted => doing.counted(doing.index);
 
   void _begin() {
     _counter = Counter(item.exercise, item.side, item.goal);
@@ -108,11 +113,11 @@ class Run extends ChangeNotifier {
       line = moveWords(m, item);
       _lineUntil = ms + 2200;
       _speak(m.counted ? '$counted' : line);
-      if (desk.doing!.itemDone) _done();
+      if (doing.itemDone) _done();
     } else if (reading.unseen case final u?) {
       final words = unseenWords(u, item);
       // The setup stays until the person had time to walk back.
-      line = u is Nobody && desk.doing!.moves[desk.doing!.index].isEmpty
+      line = u is Nobody && doing.moves[doing.index].isEmpty
           ? item.exercise.setup
           : words;
       _hint(ms, words, after: u is Nobody ? 8000 : 2500);
@@ -161,7 +166,7 @@ class Run extends ChangeNotifier {
 
   void _done() {
     between = true;
-    final d = desk.doing!;
+    final d = doing;
     if (d.lastItem) {
       line = 'All done';
       _speak('$counted. All done. Well done');
@@ -181,7 +186,7 @@ class Run extends ChangeNotifier {
 
   void skip() {
     if (over || between) return;
-    if (desk.doing!.lastItem) {
+    if (doing.lastItem) {
       unawaited(finish());
     } else {
       desk.next();
@@ -194,15 +199,12 @@ class Run extends ChangeNotifier {
   Future<void> finish({bool hurt = false}) async {
     if (over) return;
     over = true;
+    hurts = hurt;
     _next?.cancel();
     final at = reading.opened.round();
     final kept = desk.finish(hurtAt: hurt ? at : null);
-    if (!hurt) {
-      _changed();
-    } else {
-      _speak('Stop. Rest now');
-      _changed();
-    }
+    if (hurt) _speak('Stop. Rest now');
+    _changed();
     _turn++;
     await _open?.close();
     await kept;

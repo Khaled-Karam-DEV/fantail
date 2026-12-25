@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:clock/clock.dart';
+
 import '../data/clinic.dart';
 import '../data/demo_wire.dart';
 import '../data/models.dart';
@@ -20,6 +22,10 @@ class Demo {
   final Store _store;
   final DemoClinic _clinic;
 
+  /// Called after every change, so that the other side can look again.
+  void Function()? onChange;
+  void _changed() => onChange?.call();
+
   /// Off, the patient's phone has no signal.
   bool signal = true;
 
@@ -35,12 +41,17 @@ class Demo {
   /// old demo would show a clinic where nobody came for weeks.
   static Future<Demo> open(Store store, {DateTime Function()? clock}) async {
     final now = clock ?? DateTime.now;
+
     late final DemoClinic clinic;
+    Demo? demo;
     clinic = DemoClinic(
       clock: now,
-      onChange: () => unawaited(
-        store.write(_key, {'day': dayText(now()), 'clinic': clinic.toJson()}),
-      ),
+      onChange: () {
+        unawaited(
+          store.write(_key, {'day': dayText(now()), 'clinic': clinic.toJson()}),
+        );
+        demo?._changed();
+      },
     );
     final kept = await store.read(_key);
     var fresh = true;
@@ -59,11 +70,11 @@ class Demo {
       await clear(store);
       await seed(clinic, now);
     }
-    return Demo._(store, clinic);
+    return demo = Demo._(store, clinic);
   }
 
   static Future<void> clear(Store store) async {
-    for (final k in [_key, 'file', 'doing', 'outbox']) {
+    for (final k in [_key, 'file', 'doing', 'outbox', 'reminder']) {
       await store.write(k, null);
     }
   }
@@ -93,7 +104,7 @@ class DemoEyes implements Eyes {
   /// Goes on without being asked, so that a visitor can just watch.
   final bool byItself;
   final Performer _person;
-  final _watch = Stopwatch();
+  final _watch = clock.stopwatch();
   Timer? _timer;
   int _turn = 0;
 
@@ -106,7 +117,16 @@ class DemoEyes implements Eyes {
     Clip.good,
   ];
 
-  void perform(Clip c) => _person.add(c);
+  Clip? _asked;
+
+  /// What the visitor asked for, until it is over.
+  Clip? get asked => _asked;
+
+  /// The newest wish counts. It begins when the movement now is over.
+  void perform(Clip c) {
+    _person.askFor(c);
+    _asked = c;
+  }
 
   @override
   Future<void> open(void Function(int ms, Body? body) seen) async {
@@ -116,7 +136,9 @@ class DemoEyes implements Eyes {
       if (byItself && _person.idle && ms > 1200) {
         _person.add(_story[_turn++ % _story.length]);
       }
-      seen(ms, _person.at(ms));
+      final body = _person.at(ms);
+      if (_person.idle) _asked = null;
+      seen(ms, body);
     });
   }
 

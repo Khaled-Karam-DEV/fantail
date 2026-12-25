@@ -63,6 +63,11 @@ class Performer {
 
   void add(Clip c) => _queue.add(c);
 
+  /// This one next, whatever was planned.
+  void askFor(Clip c) => _queue
+    ..clear()
+    ..add(c);
+
   Body at(int ms) {
     final t = ms / 1000;
     while (t - _began >= _now.seconds) {

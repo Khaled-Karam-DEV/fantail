@@ -1,0 +1,92 @@
+import 'package:flutter/foundation.dart';
+
+import '../data/models.dart';
+import 'patient_desk.dart';
+import 'store.dart';
+import 'weeks.dart';
+
+/// The phone's own notifications. They need no signal.
+abstract interface class Bell {
+  /// Asks the person. False: they said no, or this device can't.
+  Future<bool> allow();
+
+  /// Replaces everything that was planned before.
+  Future<void> ring(List<DateTime> times, String title, String text);
+}
+
+/// Reminds on the days of the plan, at the time the patient chose.
+class Reminder extends ChangeNotifier {
+  Reminder(this._desk, this._store, this._bell) {
+    _desk.addListener(_plan);
+  }
+
+  final PatientDesk _desk;
+  final Store _store;
+  final Bell? _bell;
+
+  static const _key = 'reminder';
+
+  /// Minutes after midnight, or null when it is off.
+  int? minutes;
+  bool refused = false;
+
+  /// On the web there is nothing that could ring.
+  bool get possible => _bell != null;
+  List<DateTime> _planned = const [];
+
+  Future<void> open() async {
+    final kept = await _store.read(_key);
+    if (kept is int) minutes = kept;
+    await _plan();
+  }
+
+  Future<void> choose(int? at) async {
+    if (at != null) {
+      refused = !(await _bell?.allow() ?? false);
+      if (refused) {
+        notifyListeners();
+        return;
+      }
+    }
+    minutes = at;
+    await _store.write(_key, at);
+    notifyListeners();
+    await _plan();
+  }
+
+  /// Again after each change: a new plan has other days, and today may be done.
+  Future<void> _plan() async {
+    final bell = _bell;
+    if (bell == null) return;
+    final file = _desk.file;
+    final plan = _desk.out ? null : file?.plan;
+    final at = minutes;
+    final times = plan == null || at == null
+        ? const <DateTime>[]
+        : reminders(
+            plan,
+            at,
+            _desk.clock(),
+            doneToday: file!.on(dayOf(_desk.clock())).isNotEmpty,
+          );
+    if (listEquals(times, _planned)) return;
+    _planned = times;
+    try {
+      await bell.ring(
+        times,
+        'Time for your exercises',
+        '${plan?.items.length ?? 0} from ${_desk.me.physioFirst}. '
+            'You need about five minutes',
+      );
+    } on Object {
+      // Not planned, so the next change tries again.
+      _planned = const [];
+    }
+  }
+
+  @override
+  void dispose() {
+    _desk.removeListener(_plan);
+    super.dispose();
+  }
+}
