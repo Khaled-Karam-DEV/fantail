@@ -106,7 +106,8 @@ class Counter {
   final _pace = Pace();
   final _sure = <Joint, double>{};
 
-  Body? _before; // the last picture that was believed
+  Body? _home; // where the person was last
+  int _homeSeen = 0; // when any body was last seen well enough to place it
   Body? _other; // a body in another place, not believed yet
   Body? _stranger; // still in that other place, and since when
   int? _badSince;
@@ -148,7 +149,6 @@ class Counter {
       // A blink. Keep the last picture and wait.
       return Reading(opened: _last, reached: _reached);
     }
-    _before = body;
     _badSince = null;
     _goodSince ??= ms;
     if (_unseen != null) {
@@ -161,10 +161,6 @@ class Counter {
   Reading _stop(int ms, Unseen why) {
     _unseen = why;
     _cancel();
-    // Gone for a while: whoever comes next is welcome, wherever they stand.
-    if (_badSince != null && ms - _badSince! > _gap && why is Nobody) {
-      _before = null;
-    }
     return Reading(unseen: why);
   }
 
@@ -246,6 +242,9 @@ class Counter {
 
   /// What stands in the way of counting.
   Unseen? _look(int ms, Body? body) {
+    // Nobody at all for a while: whoever comes next is welcome, wherever they
+    // stand. A lost picture or two must not let a helper in.
+    if (ms - _homeSeen > _gap) _home = _other = _stranger = null;
     if (body == null) return const Nobody();
     for (final j in Joint.values) {
       final s = body[j];
@@ -254,6 +253,19 @@ class Counter {
       final old = _sure[j] ?? now;
       _sure[j] = old + (now - old) * min(1, _pace.step / 250);
     }
+    // The place is followed also while a foot is hidden or the person stands
+    // up, so that somebody who moves is not taken for somebody else.
+    final placed = [
+      Joint.leftHip,
+      Joint.rightHip,
+      Joint.leftShoulder,
+      Joint.rightShoulder,
+    ].every((j) => _sure[j]! >= sureEnough);
+    if (placed) {
+      _homeSeen = ms;
+      if (_elsewhere(ms, body) case final problem?) return problem;
+    }
+
     Part? missing;
     var seen = 0;
     final needs = exercise.needs(side);
@@ -266,7 +278,6 @@ class Counter {
     }
     if (seen <= needs.length ~/ 3) return const Nobody();
     if (missing != null) return MissingPart(missing);
-    if (_elsewhere(ms, body) case final problem?) return problem;
 
     final trunk = body.shoulders.to(body.hips);
     final wide =
@@ -283,8 +294,9 @@ class Counter {
   Unseen? _elsewhere(int ms, Body body) {
     bool near(Body o) =>
         o.hips.to(body.hips) <= max(.05, o.shoulders.to(o.hips) * .5);
-    final home = _before;
+    final home = _home;
     if (home == null || near(home)) {
+      _home = body;
       _other = _stranger = null;
       return null;
     }
@@ -298,6 +310,7 @@ class Counter {
     if (!near(stands) || exercise.opened(body, side) > exercise.rest) {
       _stranger = body;
     } else if (ms - stands.ms > _settledAfter) {
+      _home = body;
       _other = _stranger = null;
       return null;
     }
@@ -318,7 +331,7 @@ class Counter {
   void _forget() {
     _cancel();
     _sure.clear();
-    _before = _other = _stranger = null;
+    _home = _other = _stranger = null;
     _badSince = _goodSince = null;
     _unseen = const Nobody();
   }

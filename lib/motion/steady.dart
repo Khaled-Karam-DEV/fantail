@@ -58,7 +58,8 @@ class Steady {
 /// Which height was really reached. A reading proves nothing alone: the one
 /// before it must agree, and both must follow from the readings before them at
 /// a speed that a counted movement can have. After a gap or a jump, three
-/// readings must agree first. So two wrong pictures in a row change nothing.
+/// readings over [_long] must agree first. So a short burst of wrong pictures
+/// changes nothing, on a fast phone too.
 class Proof {
   Proof(this.fastest);
 
@@ -67,6 +68,7 @@ class Proof {
 
   static const _noise = 8;
   static const _gap = 200; // ms
+  static const _long = 130; // ms
 
   (int, double)? _last; // believed
   final _maybe = <(int, double)>[];
@@ -84,10 +86,14 @@ class Proof {
     if (_maybe.isNotEmpty) {
       if (_follows(_maybe.last, now) && ms - _maybe.last.$1 <= _gap) {
         _maybe.add(now);
-        if (_maybe.length < 3) return null;
-        final [a, b, c] = _maybe;
+        if (_maybe.length < 3 || ms - _maybe.first.$1 < _long) return null;
+        // They were right, so what they reached on the way counts too.
+        var best = 0.0;
+        for (var i = 1; i < _maybe.length; i++) {
+          best = max(best, _believe(_maybe[i - 1], _maybe[i]));
+        }
         _maybe.clear();
-        return max(_believe(a, b), _believe(b, c));
+        return best;
       }
       // The odd ones were wrong if this one goes on where it was before them.
       if (last != null && ms - last.$1 <= _gap * 2 && _follows(last, now)) {
@@ -112,7 +118,8 @@ class Proof {
   }
 }
 
-/// How often pictures come. A few late ones are nothing, two slow seconds are.
+/// How often pictures come, over the last two seconds. Slow means the usual
+/// picture and the average are both late, so a few late ones change nothing.
 class Pace {
   int last = -1;
 
@@ -120,22 +127,24 @@ class Pace {
   int step = 1000;
   bool slow = false;
 
-  static const _slow = 150.0;
-  static const _fine = 130.0;
+  static const _slow = 150;
+  static const _fine = 130;
+  static const _span = 2000;
 
-  double _usual = 66;
-  int? _since;
+  final _steps = <int>[];
+  int _sum = 0;
 
   void add(int ms) {
     step = last < 0 ? 1000 : ms - last;
     if (last >= 0 && step < 1000) {
-      _usual += (step - _usual) * min(1, step / 1000);
-      if (_usual > (slow ? _fine : _slow)) {
-        _since ??= ms;
-        if (ms - _since! > 1500) slow = true;
-      } else {
-        _since = null;
-        slow = false;
+      _steps.add(step);
+      _sum += step;
+      while (_sum - _steps.first >= _span) {
+        _sum -= _steps.removeAt(0);
+      }
+      if (_sum >= _span) {
+        final middle = ([..._steps]..sort())[_steps.length ~/ 2];
+        slow = min(middle, _sum / _steps.length) > (slow ? _fine : _slow);
       }
     }
     last = ms;
