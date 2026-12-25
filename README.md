@@ -103,7 +103,7 @@ The counting is tested with good, half, fast, slow and shaky movements, and with
 - One physio for each account. A clinic where two share patients would need more.
 - The clinic and everybody in it are invented.
 - A release build is signed with the debug key of the computer that made it. That is for trying out, not for a store, and a build from another computer does not install over it.
-- The real side was run on a local Supabase only. Nothing is hosted, and there is no app file to download here: to try it, build it.
+- The real side was run on a local Supabase only. Only the demo is online, and there is no app file to download here: to try it, build it.
 - The code is under the [MIT licence](LICENSE): use it as you like and keep the copyright line. The parts by others, below, keep their own licences.
 
 ## Other people's work
