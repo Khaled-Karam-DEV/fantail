@@ -119,9 +119,10 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   }
 
   Future<void> _bePatient(Wire wire, PatientMe me) async {
-    final desk = PatientDesk(Clinic(wire), _p.store, me);
+    final own = OwnStore(_p.store, me.id);
+    final desk = PatientDesk(Clinic(wire), own, me);
     unawaited(desk.open());
-    final r = Reminder(desk, _p.store, _p.bell);
+    final r = Reminder(desk, own, _p.bell);
     unawaited(r.open());
     if (mounted) {
       setState(() {

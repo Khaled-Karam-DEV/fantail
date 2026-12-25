@@ -47,6 +47,23 @@ class DeviceStore extends Store {
       : _prefs.setString('$prefix$key', value);
 }
 
+/// The part of [store] that belongs to one patient. A phone that is given to
+/// somebody else shows them nothing from before, and what still waits for the
+/// clinic is there when the first one comes back.
+class OwnStore extends Store {
+  OwnStore(this.store, this.owner);
+
+  final Store store;
+  final String owner;
+
+  @override
+  Future<String?> readText(String key) => store.readText('$owner.$key');
+
+  @override
+  Future<void> writeText(String key, String? value) =>
+      store.writeText('$owner.$key', value);
+}
+
 class MemoryStore extends Store {
   final data = <String, String>{};
 

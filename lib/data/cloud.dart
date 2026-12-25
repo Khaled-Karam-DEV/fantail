@@ -6,9 +6,12 @@ import 'wire.dart';
 
 /// The clinic's real database.
 class Cloud implements Wire {
-  Cloud(this._client);
+  Cloud(this._client, {this.patience = const Duration(seconds: 15)});
 
   final SupabaseClient _client;
+
+  /// After this long without an answer, we do not know.
+  final Duration patience;
 
   static const _url = String.fromEnvironment('SUPABASE_URL');
   static const _key = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
@@ -19,8 +22,6 @@ class Cloud implements Wire {
     final s = await Supabase.initialize(url: _url, publishableKey: _key);
     return Cloud(s.client);
   }
-
-  static const patience = Duration(seconds: 15);
 
   bool get signedIn => _client.auth.currentSession != null;
 

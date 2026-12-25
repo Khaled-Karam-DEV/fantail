@@ -862,6 +862,8 @@ class _SignInPageState extends State<SignInPage> {
   }
 
   Future<void> _go() async {
+    // The keyboard's own button also comes here.
+    if (_busy || _email.text.trim().isEmpty || _pass.text.isEmpty) return;
     setState(() {
       _busy = true;
       _problem = null;

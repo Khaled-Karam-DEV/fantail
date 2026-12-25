@@ -388,6 +388,8 @@ class _CodePageState extends State<CodePage> {
   }
 
   Future<void> _go() async {
+    // The keyboard's own button also comes here.
+    if (_busy || _code.text.trim().isEmpty) return;
     setState(() {
       _busy = true;
       _wrong = null;

@@ -126,6 +126,37 @@ void main() {
     },
   );
 
+  test('a phone given to somebody else shows nothing from before', () async {
+    PatientDesk of(String id, String name) {
+      final d = PatientDesk(
+        Clinic(line),
+        OwnStore(store, id),
+        PatientMe(id: id, name: name, physio: 'I', clinic: 'M'),
+      );
+      open.add(d);
+      return d;
+    }
+
+    line.up = false;
+    await store.write('${u.id}.file', (await u.rosa.file(u.id)).toJson());
+    final rosa = of(u.id, 'Rosa');
+    await rosa.open();
+    await doAll(rosa);
+    await rosa.finish();
+    close(rosa);
+    final other = of('somebody', 'Else');
+    await other.open();
+    expect(other.file, isNull);
+    expect(other.outbox.waiting, isEmpty);
+    close(other);
+    // Back again: nothing of the first one was lost.
+    line.up = true;
+    final again = of(u.id, 'Rosa');
+    await again.open();
+    await settle();
+    expect(await kept(), hasLength(1));
+  });
+
   test('without signal it waits, is shown, and arrives once', () async {
     final d = await desk();
     line.up = false;
