@@ -55,3 +55,6 @@ node_modules/
 # Supabase on this computer
 /supabase/.temp/
 /supabase/.branches/
+
+# The link to the Vercel project
+.vercel

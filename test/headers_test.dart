@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// The rules the host sends with every page of the web demo.
 void main() {
-  final json = jsonDecode(File('web/vercel.json').readAsStringSync()) as Map;
+  final json = jsonDecode(File('vercel.json').readAsStringSync()) as Map;
   final all = (json['headers'] as List).cast<Map<String, Object?>>().single;
   final headers = {
     for (final h in (all['headers']! as List).cast<Map<String, Object?>>())

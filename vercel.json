@@ -1,5 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "git clone -q --depth 1 -b $(sed -n 's/.*_VERSION: //p' .github/workflows/ci.yml) https://github.com/flutter/flutter.git /tmp/f && git -C /tmp/f rev-parse HEAD | grep -E \"^$(sed -n 's/.*_COMMIT: //p' .github/workflows/ci.yml)[0-9a-f]{30}$\"",
+  "buildCommand": "export PATH=/tmp/f/bin:$PATH && flutter pub get --enforce-lockfile && flutter build web --release --no-web-resources-cdn && find build/web -name '*.symbols' -delete",
+  "outputDirectory": "build/web",
+  "git": { "deploymentEnabled": { "*": false, "main": true } },
   "headers": [
     {
       "source": "/(.*)",
