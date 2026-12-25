@@ -212,7 +212,7 @@ void main() {
       for (final schema in ['public', 'app']) {
         await db.execute(
           'create function $schema.added_later() returns int language sql as '
-          r"$$select 1$$",
+          r'$$select 1$$',
         );
         final later = await db.execute(
           '''
