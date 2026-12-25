@@ -6,6 +6,8 @@ Home exercises for small physiotherapy clinics: the physio sends a plan, the pat
 
 *Press it to download the whole film: 32 seconds with sound, 5 MB.*
 
+**[Try the demo in your browser](https://fantail-physio.vercel.app)**, no camera and no sign-up. What you do there stays in your browser.
+
 ![Fantail: home exercises, counted by the phone](media/cover.png)
 
 It counts and shows movement. It does not diagnose or treat, and it is not a medical device.
