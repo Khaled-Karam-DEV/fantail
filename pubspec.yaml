@@ -41,3 +41,6 @@ flutter:
   fonts:
     - family: Atkinson
       fonts: [{asset: assets/fonts/AtkinsonHyperlegibleNext.ttf}]
+    # Without this name Flutter's web version asks Google for the letters.
+    - family: Roboto
+      fonts: [{asset: assets/fonts/AtkinsonHyperlegibleNext.ttf}]
