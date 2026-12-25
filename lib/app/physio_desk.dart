@@ -18,15 +18,22 @@ class PhysioDesk extends ChangeNotifier {
   bool failed = false;
   bool _closed = false;
 
+  /// Which question was the last, and which one is answered.
+  int _asked = 0, _answered = 0;
+
   Future<void> refresh() async {
+    final turn = ++_asked;
     try {
       final now = DateTime.now();
       final since = addDays(mondayOf(dayOf(now)), -7 * 11);
       final got = await clinic.files(since);
-      if (_closed) return;
+      // A slow answer must not cover a newer one.
+      if (_closed || turn < _answered) return;
+      _answered = turn;
       files = got;
       failed = false;
     } on NoAnswer {
+      if (turn < _answered) return;
       failed = true;
     }
     if (!_closed) notifyListeners();

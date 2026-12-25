@@ -43,7 +43,7 @@ class Line implements Wire {
     if (!up || only != null && only != name) throw const NoAnswer();
     final a = await wire.call(name, args);
     if (loseAnswers) throw const NoAnswer();
-    if (late case final l? when name == 'patient_file') {
+    if (late case final l? when name.startsWith('patient_file')) {
       late = null;
       await l.future;
       if (!up) throw const NoAnswer();
@@ -74,11 +74,18 @@ class Full extends MemoryStore {
 /// Like the real one: it clears first, and each reminder takes a moment.
 class SlowBell implements Bell {
   final rings = <DateTime>[];
+
+  /// The phone says no this once.
+  bool fails = false;
   @override
   Future<bool> allow() async => true;
   @override
   Future<void> ring(List<DateTime> times, String title, String text) async {
     rings.clear();
+    if (fails) {
+      fails = false;
+      throw StateError('no');
+    }
     for (final t in times) {
       await Future<void>.delayed(const Duration(milliseconds: 5));
       rings.add(t);
@@ -671,6 +678,23 @@ void main() {
       expect(b.rings, isEmpty);
     });
 
+    test('that could not be planned are tried again', () async {
+      final d = await desk();
+      final bell = SlowBell();
+      final r = Reminder(d, store, bell);
+      await r.open();
+      await settle();
+      bell.fails = true;
+      await r.choose(9 * 60);
+      await settle();
+      final first = bell.rings.length;
+      await d.refresh();
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      expect(first, 0);
+      expect(bell.rings, isNotEmpty);
+      r.dispose();
+    });
+
     test('from before are cleared when there is none', () async {
       final d = await desk();
       final b = SlowBell()..rings.add(DateTime(2027));
@@ -716,6 +740,21 @@ void main() {
         close(d);
       }, initialTime: noon);
     });
+  });
+
+  test('the physio’s list is not covered by an older answer', () async {
+    final slow = Line(w.clinic.as('ines'));
+    final p = PhysioDesk(Clinic(slow), await u.ines.whoAmI() as PhysioMe);
+    await p.refresh();
+    final wait = slow.late = Completer();
+    final old = p.refresh();
+    await settle();
+    await p.change((c) => c.addPatient(newId(), 'Noor'));
+    expect(p.files, hasLength(2));
+    wait.complete();
+    await old;
+    expect(p.files, hasLength(2));
+    p.dispose();
   });
 
   test('new pain is on top of the physio’s list', () async {

@@ -22,6 +22,9 @@ class _Clinic implements Cloud {
 
   /// The clinic hears the code, but the phone does not hear its yes.
   bool loseCode = false;
+
+  /// The clinic hears a plan, and then the connection is gone.
+  bool losePlan = false;
   bool up = true;
 
   /// Nobody answers who this is.
@@ -37,6 +40,10 @@ class _Clinic implements Cloud {
     if (!up || !who && name == 'who') throw const NoAnswer();
     final a = await _in!.call(name, args);
     if (name == 'finish_session') finished++;
+    if (name == 'send_plan' && losePlan) {
+      up = losePlan = false;
+      throw const NoAnswer();
+    }
     if (name == 'use_code' && loseCode) throw const NoAnswer();
     return a;
   }
@@ -249,6 +256,28 @@ void main() {
     expect(find.text('Millrace Physio'), findsOneWidget);
     expect(await store.read('me'), isNull);
     expect(bell.times, isEmpty);
+  });
+
+  testWidgets('a plan changed after a lost answer is a plan of its own', (
+    t,
+  ) async {
+    await open(t);
+    await clinic();
+    await signIn(t);
+    await tap(t, find.text('Rosa Lindqvist'));
+    await tap(t, find.text('Change the plan'));
+    cloud.losePlan = true;
+    await tap(t, find.text('Sun'));
+    await tap(t, find.text('Send to Rosa'));
+    expect(find.textContaining('No answer'), findsOneWidget);
+    cloud.up = true;
+    await tap(t, find.text('Sat'));
+    await tap(t, find.text('Send to Rosa'));
+    // The first one had arrived, so this is an older form now.
+    expect(find.textContaining('changed meanwhile'), findsOneWidget);
+    await tap(t, find.text('Sat'));
+    await tap(t, find.text('Send to Rosa'));
+    expect(find.text('Change the plan'), findsOneWidget);
   });
 
   testWidgets('one session with three refused letters is one session', (

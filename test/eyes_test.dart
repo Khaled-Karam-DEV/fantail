@@ -62,6 +62,9 @@ class FakeCamera implements Eyes {
 
 void main() {
   /// The demo with the visitor in front of the camera, up to "I'm ready".
+  /// Whether the screen is kept on.
+  var lit = false;
+
   Future<List<String>> openCamera(
     WidgetTester t, {
     WhyClosed? Function()? why,
@@ -77,6 +80,7 @@ void main() {
             store: MemoryStore(),
             camera: (item) => FakeCamera(log, item, why ?? () => null),
             settings: settings,
+            awake: (on) => lit = on,
           ),
         ),
       ),
@@ -142,9 +146,13 @@ void main() {
     await pass(t, 500);
     expect(find.text('Side leg raise'), findsWidgets);
     expect(log, ['open']);
+    expect(lit, isTrue);
     await t.tap(find.byTooltip('Stop and save'));
     await pass(t);
     expect(log, ['open', 'close']);
+    await t.tap(find.text('Back to today'));
+    await pass(t);
+    expect(lit, isFalse);
   });
 
   testWidgets('a camera that is not allowed is told, and can be allowed', (

@@ -140,4 +140,59 @@ void main() {
       expect(t.takeException(), isNull, reason: name);
     }
   });
+
+  testWidgets('the whole way with nothing but the keyboard', (t) async {
+    await phone(t);
+    await openDemo(t);
+
+    /// Tab until the words of [name] have the focus, then Enter.
+    Future<void> press(String name, [int ms = 1000]) async {
+      bool on() {
+        final at = primaryFocus?.context;
+        final inside = find.byElementPredicate((e) => e == at);
+        Iterable<Element> words(Finder f) =>
+            find.descendant(of: inside, matching: f).evaluate();
+        // A whole page can have the focus too.
+        return words(find.text(name)).isNotEmpty &&
+            words(find.byType(CardButton)).isEmpty &&
+            words(find.byType(Choice)).isEmpty;
+      }
+
+      for (var i = 0; i < 40 && !on(); i++) {
+        await t.sendKeyEvent(LogicalKeyboardKey.tab);
+        await pass(t, 50);
+      }
+      expect(on(), isTrue, reason: 'no way to "$name"');
+      await t.sendKeyEvent(LogicalKeyboardKey.enter);
+      await pass(t, ms);
+    }
+
+    await press('Start', 3000);
+    await press('It hurts');
+    await press('Shoulder');
+    await press('See what Ines sees');
+    await press('Rosa Lindqvist');
+    await press('Mark as seen');
+    expect(find.text('Mark as seen'), findsNothing);
+    await press('Change the plan');
+    expect(find.text('Plan for Rosa'), findsOneWidget);
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('every width of a browser window', (t) async {
+    for (final (w, h) in const [
+      (320.0, 640.0), (375.0, 667.0), (600.0, 900.0), (768.0, 1024.0), //
+      (820.0, 1180.0), (1024.0, 768.0), (1280.0, 720.0), (1440.0, 900.0),
+    ]) {
+      await phone(t, size: Size(w, h));
+      await openDemo(t);
+      await tap(t, find.text('Start'), 2500);
+      await tap(t, find.text('It hurts'), 900);
+      await tap(t, find.text('Shoulder'));
+      await tap(t, find.text('Back to today'));
+      await tap(t, find.byTooltip('Your weeks').first);
+      expect(t.takeException(), isNull, reason: '$w');
+    }
+  });
 }
