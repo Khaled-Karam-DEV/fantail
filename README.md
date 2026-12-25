@@ -58,8 +58,8 @@ From an Android emulator this computer is `http://10.0.2.2:47651`. Both values a
 
 A clinic of your own needs a Supabase project with:
 
-- the migration: `npx supabase link`, then `npx supabase db push`. Do not push `config.toml`, it is for this computer
-- **anonymous sign-ins switched on**. Patients sign in without an e-mail or a password, their code connects the phone. Supabase advises a captcha against masses of such sign-ins; this app has none
+- the migration: `npx supabase login`, `npx supabase link`, then `npx supabase db push --remote`. Do not push `config.toml`, it is for this computer
+- **anonymous sign-ins switched on**. Patients sign in without an e-mail or a password, their code connects the phone. Supabase advises a captcha against masses of such sign-ins. This app can't answer one yet, so with it switched on nobody could sign in
 - confirmed e-mails for physios. The app has no page to sign up as one, so make the account in Supabase. The first sign-in asks for the clinic's name
 
 The publishable key is public, so anybody who has it can also sign up by e-mail and open a clinic of their own. They see nobody else's patients.
