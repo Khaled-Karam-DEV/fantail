@@ -375,6 +375,25 @@ void main() {
     }
   });
 
+  testWidgets('a screen reader finds both sides and the menu', (t) async {
+    final on = t.ensureSemantics();
+    await phone(t);
+    await openDemo(t);
+    expect(find.semantics.byLabel('Rosa, patient'), findsOne);
+    expect(find.semantics.byLabel('Ines, physio'), findsOne);
+    expect(
+      find.semantics.byPredicate((n) => n.tooltip == 'About this demo'),
+      findsOne,
+    );
+    expect(find.semantics.byLabel('Start'), findsOne);
+    // Next to each other, no side hides the other one.
+    await phone(t, size: const Size(1280, 800));
+    await pass(t, 900);
+    expect(find.semantics.byLabel('Start'), findsOne);
+    expect(find.semantics.byLabel('Add a patient'), findsOne);
+    on.dispose();
+  });
+
   testWidgets('a patient who is deleted while their weeks are open', (t) async {
     await phone(t);
     await openDemo(t);

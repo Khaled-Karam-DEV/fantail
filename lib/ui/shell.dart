@@ -384,13 +384,19 @@ class _PageStackState extends State<PageStack> {
       // Every side hears the button, also one that does not want it.
       if (_InFront.of(context)) unawaited(_nav.currentState?.maybePop());
     },
-    child: ClipRect(
-      child: Navigator(
-        key: _nav,
-        // From the last button on to what is around these pages.
-        routeTraversalEdgeBehavior: TraversalEdgeBehavior.parentScope,
-        pages: [MaterialPage<void>(child: widget.child)],
-        onDidRemovePage: (_) {},
+    // A page hides everything before it from a screen reader. This keeps that
+    // inside: the demo's tabs and its other side are next to these pages.
+    child: Semantics(
+      container: true,
+      explicitChildNodes: true,
+      child: ClipRect(
+        child: Navigator(
+          key: _nav,
+          // From the last button on to what is around these pages.
+          routeTraversalEdgeBehavior: TraversalEdgeBehavior.parentScope,
+          pages: [MaterialPage<void>(child: widget.child)],
+          onDidRemovePage: (_) {},
+        ),
       ),
     ),
   );
