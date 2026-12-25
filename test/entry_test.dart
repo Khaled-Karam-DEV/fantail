@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:fantail/data/wire.dart';
 import 'package:fantail/ui/look.dart';
+import 'package:fantail/ui/parts.dart';
 import 'package:fantail/ui/patient_pages.dart';
 import 'package:fantail/ui/physio_pages.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'kit.dart';
@@ -132,5 +134,17 @@ void main() {
     expect(asked, [('Ines Calloway', 'Millrace Physio')]);
     expect(find.textContaining('No answer'), findsOneWidget);
     await picture(t, 'clinic');
+  });
+
+  testWidgets('a button answers the keyboard, in a browser too', (t) async {
+    var asked = 0;
+    await show(t, Scaffold(body: CardButton('Start', onTap: () => asked++)));
+    await t.sendKeyEvent(LogicalKeyboardKey.tab);
+    await pass(t, 100);
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(asked, 1);
+    // There Enter has a name of its own.
+    Actions.invoke(primaryFocus!.context!, const ButtonActivateIntent());
+    expect(asked, 2);
   });
 }

@@ -59,6 +59,10 @@ class _CardButtonState extends State<CardButton> {
           ActivateIntent: CallbackAction<ActivateIntent>(
             onInvoke: (_) => widget.onTap?.call(),
           ),
+          // What Enter means in a browser.
+          ButtonActivateIntent: CallbackAction<ButtonActivateIntent>(
+            onInvoke: (_) => widget.onTap?.call(),
+          ),
         },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -77,7 +81,7 @@ class _CardButtonState extends State<CardButton> {
                   : widget.color,
               borderRadius: BorderRadius.circular(Look.radius),
               border: Border.all(
-                color: _focus ? Look.teal : Colors.transparent,
+                color: _focus ? widget.ink : Colors.transparent,
                 width: 4,
               ),
             ),
