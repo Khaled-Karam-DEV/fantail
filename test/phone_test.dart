@@ -460,6 +460,11 @@ void main() {
     final shown = d.file!.sessions.firstWhere((s) => s.id == d.doing!.id);
     expect(shown.hurt, isNotNull);
     expect(d.outbox.trip(shown.id), Trip.waiting);
+    // The copy of what the clinic has does not say that it has the pain.
+    final copy = PatientFile.read(
+      (jsonDecode(store.data['file']!) as Map).cast(),
+    ).sessions.firstWhere((s) => s.id == shown.id);
+    expect(copy.hurt, isNull);
     line.only = null;
     await d.outbox.send();
     await settle();
